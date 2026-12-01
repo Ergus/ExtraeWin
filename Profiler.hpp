@@ -1102,34 +1102,41 @@ namespace profiler {
 			}
 
 			// Pass 2: open FDs.
-			size_t idx = 0;
-			size_t memberIdx = 0;
-			for (const std::string &name : names)
+			try
 			{
-				const auto [fd, id] = openOne(std::string_view(name), _fd);
-				_ids[idx++] = id;
-				if (_fd < 0 && fd >= 0)
-					_fd = fd;
-				else if (_fd >= 0 && fd >= 0)
-					_memberFds[memberIdx++] = fd;
-				else
+				size_t idx = 0;
+				size_t memberIdx = 0;
+				for (const std::string &name : names)
 				{
-					const int err = errno;
-					closeAll();
-					const auto makeGroupDesc = [&names]() {
-						return std::accumulate(
-							names.begin(), names.end(),
-							std::string("["),
-							[](std::string acc, const std::string &n) {
-								if (acc.size() > 1) acc += ", ";
-								return acc + "'" + n + "'";
-							}) + ']';
-					};
-					throw profilerError(
-						"INSTRUMENT_PERF: failed to open counter '" + name
-						+ "' in group " + makeGroupDesc() + ": "
-						+ strerror(err) + groupOpenHint(err));
+					const auto [fd, id] = openOne(std::string_view(name), _fd);
+					_ids[idx++] = id;
+					if (_fd < 0 && fd >= 0)
+						_fd = fd;
+					else if (_fd >= 0 && fd >= 0)
+						_memberFds[memberIdx++] = fd;
+					else
+					{
+						const int err = errno;
+						const auto makeGroupDesc = [&names]() {
+							return std::accumulate(
+								names.begin(), names.end(),
+								std::string("["),
+								[](std::string acc, const std::string &n) {
+									if (acc.size() > 1) acc += ", ";
+									return acc + "'" + n + "'";
+								}) + ']';
+						};
+						throw profilerError(
+							"INSTRUMENT_PERF: failed to open counter '" + name
+							+ "' in group " + makeGroupDesc() + ": "
+							+ strerror(err) + groupOpenHint(err));
+					}
 				}
+			}
+			catch (...)
+			{
+				closeAll();
+				throw;
 			}
 
 			ioctl(_fd, PERF_EVENT_IOC_RESET, PERF_IOC_FLAG_GROUP);
