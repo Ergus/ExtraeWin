@@ -1401,6 +1401,8 @@ namespace profiler {
 
 #else // PROFILER_ENABLED
 
+#include <mutex>
+
 #define INSTRUMENT_EVENT(...)
 #define INSTRUMENT_SCOPE(...)
 #define INSTRUMENT_SCOPE_UPDATE(...)
