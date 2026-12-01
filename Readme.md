@@ -196,6 +196,18 @@ Event IDs are stored as `uint16_t` (range 1–65535). Value 0 always means
   * 32769 — `mutex` (instrumented mutex contention)
 
 
+Event record limits
+-------------------
+
+Each event is a 16-byte record: 48-bit timestamp, 16-bit event ID, 16-bit
+core, 48-bit value.
+
+- Timestamps saturate at 2^48 - 1 ns (about 78 hours of tracing).
+- Values saturate at 2^48 - 1.
+
+The first overflow of each field prints a warning to `stderr`; later ones
+are silent.
+
 Trace example
 -------------
 

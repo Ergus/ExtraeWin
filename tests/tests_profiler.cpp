@@ -124,6 +124,15 @@ DEFINE_TEST(test_nested) {
 	std::this_thread::sleep_for(std::chrono::milliseconds(10));
 }
 
+// INSTRUMENT_EVENT: values wider than 48 bits are stored saturated; only the first warns
+DEFINE_TEST(test_value_overflow) {
+	const profiler::EventId id
+		= profiler::registerName("overflow_event", __FILE__, __LINE__, 0, 0);
+	INSTRUMENT_EVENT(id, profiler::maxEventValue + 1)
+	INSTRUMENT_EVENT(id, profiler::maxEventValue + 2)
+	INSTRUMENT_EVENT(id, 0)
+}
+
 // INSTRUMENT_FUNCTION across multiple threads
 static void threaded_worker(size_t id) {
 	INSTRUMENT_FUNCTION();

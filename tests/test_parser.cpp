@@ -39,11 +39,13 @@ struct TraceHeader {
 };
 
 struct EventEntry {
-	uint64_t _time;
-	uint16_t _id;
-	uint16_t _core;
-	uint32_t _value;
+	uint64_t _time  : 48;
+	uint64_t _id    : 16;
+	uint64_t _core  : 16;
+	uint64_t _value : 48;
 };
+static_assert(sizeof(EventEntry) == 16 && alignof(EventEntry) == 8,
+              "EventEntry must match the record layout of Parser.cpp");
 
 // ============================================================
 // Helpers
@@ -255,6 +257,27 @@ DEFINE_TEST(test_thread_count_in_header)
 
 	// 3 files → (3:1) near the end of the header line
 	assert(lines[0].find("(3:1)") != std::string::npos);
+}
+
+/** Values and times wider than 32 bits must survive the round trip. */
+DEFINE_TEST(test_wide_value_and_time)
+{
+	TempDir tmp;
+
+	const uint64_t maxField = (uint64_t{1} << 48) - 1;  // largest 48-bit time and value
+
+	const std::vector<EventEntry> events = {
+		{100,      1, 0, (uint64_t{1} << 40) + 5},
+		{maxField, 1, 0, maxField},
+	};
+	writeTraceFile(tmp.path / "thread_1.bin", 1, 1001, 1000000000ULL, events);
+
+	assert(runParser(gParserPath, tmp.path) == 0);
+
+	const std::vector<std::string> lines = readPRV(tmp.path);
+	assert(lines.size() == 3);
+	assert(lines[1] == "2:0:1:1:1:100:1:1099511627781");
+	assert(lines[2] == "2:0:1:1:1:281474976710655:1:281474976710655");
 }
 
 /** Non-monotonic timestamps in a trace file must cause the parser to fail. */
