@@ -326,7 +326,8 @@ DEFINE_TEST(test_perf_syscall_unknown) {
 }
 
 // INSTRUMENT_PERF: syscall tracepoint counting write() calls around actual I/O.
-// Requires perf_event_paranoid <= 0 or CAP_PERFMON; skipped gracefully otherwise.
+// Requires a readable tracefs and permission to count kernel events
+// (perf_event_paranoid <= 1 or CAP_PERFMON); skipped gracefully otherwise.
 DEFINE_TEST(test_perf_syscall_tracepoint) {
 	INSTRUMENT_FUNCTION();
 #ifndef __linux__
@@ -340,7 +341,7 @@ DEFINE_TEST(test_perf_syscall_tracepoint) {
 		}
 		INSTRUMENT_PERF("syscall:write");
 	} catch (const profiler::profilerError &) {
-		return;  // tracepoints require perf_event_paranoid <= 0 or CAP_PERFMON
+		return;  // tracefs not readable or kernel events not permitted
 	}
 }
 

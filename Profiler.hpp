@@ -972,13 +972,14 @@ namespace profiler {
 			        infoGlobal._namesSet.lookupEventName(name)};
 		}
 
-		/** Reads /proc/sys/kernel/perf_event_paranoid. Returns -1 (most permissive)
-		    if the file cannot be read. */
-		static int readParanoid() noexcept
+		/** Describes the current perf_event_paranoid level, for error messages only.
+		    The level is never checked before perf_event_open: the kernel also
+		    grants access through root or CAP_PERFMON, which the level does not show. */
+		static std::string describeParanoid()
 		{
-			int val = -1;
-			std::ifstream("/proc/sys/kernel/perf_event_paranoid") >> val;
-			return val;
+			if (int val = 0; std::ifstream("/proc/sys/kernel/perf_event_paranoid") >> val)
+				return "perf_event_paranoid is " + std::to_string(val);
+			return "perf_event_paranoid is not readable";
 		}
 
 		/** Returns a hint string for common group-open errno values. */
@@ -991,8 +992,9 @@ namespace profiler {
 				return " (hardware PMU not available;"
 				       " this counter may not be supported by the CPU or hypervisor)";
 			if (err == EACCES || err == EPERM)
-				return " (counters that include kernel activity require"
-				       " perf_event_paranoid <= 1 or CAP_PERFMON)";
+				return " (" + describeParanoid() + "; user-space counters require <= 2,"
+				       " counters that include kernel activity and syscall tracepoints"
+				       " require <= 1; or grant CAP_PERFMON)";
 			return {};
 		}
 
@@ -1119,18 +1121,8 @@ namespace profiler {
 						+ " counters in one group (different PMUs)");
 			}
 
-			// Pass 2: check perf_event_paranoid against the required level.
-			const int paranoid = readParanoid();
-			if (groupType == PERF_TYPE_TRACEPOINT && paranoid > 0)
-				throw profilerError(
-					"INSTRUMENT_PERF: syscall tracepoints require perf_event_paranoid <= 0"
-					" (current: " + std::to_string(paranoid) + "; or grant CAP_PERFMON)");
-			if (groupType != PERF_TYPE_TRACEPOINT && paranoid > 2)
-				throw profilerError(
-					"INSTRUMENT_PERF: hardware/software counters require perf_event_paranoid <= 2"
-					" (current: " + std::to_string(paranoid) + "; or grant CAP_PERFMON)");
-
-			// Pass 3: open FDs.
+			// Pass 2: open FDs.  The kernel decides on permissions; a failure
+			// is reported below with its errno.
 			size_t idx = 0;
 			size_t memberIdx = 0;
 			for (const std::string &name : names)
