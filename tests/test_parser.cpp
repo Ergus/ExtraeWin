@@ -23,9 +23,12 @@
 #include <map>
 #include <vector>
 #include <iostream>
-#include <cassert>
+#include <random>
 #include <cstdlib>
 #include <cstring>
+
+#undef NDEBUG  // the tests check with assert
+#include <cassert>
 
 // ============================================================
 // Binary format — must match the structs in Parser.cpp exactly
@@ -101,9 +104,9 @@ struct TempDir {
 
 	TempDir()
 	{
-		static int counter = 0;
+		// Random: ctest -j runs each test in its own process.
 		path = std::filesystem::temp_directory_path()
-		     / ("test_parser_" + std::to_string(++counter));
+		     / ("test_parser_" + std::to_string(std::random_device{}()));
 		std::filesystem::create_directory(path);
 	}
 
