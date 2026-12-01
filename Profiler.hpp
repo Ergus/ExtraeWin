@@ -547,14 +547,7 @@ namespace profiler {
 	   This is container stores the buffer for every thread. in a map <tid,
 	   Buffer> This is intended to remember the tid to reuse the Buffer because
 	   the tid is usually recycled after a thread is deleted.
-	   This class is allocated inside a shared_ptr to enforce that it will be
-	   deleted only after the destruction of all the threads.
-	   The Global container holds a reference to it; but every ThreadInfo will
-	   also keep one reference.
-
-	   This is because it seems like on GNU/Linux the global variables are
-	   destructed after the main thread; but in MSWindows the Global variables
-	   seems to be removed before the main thread completes. */
+	   Owned by Global, which flushes every buffer at exit. */
 	class BufferSet {
 		std::shared_mutex _mapMutex;             /**< mutex needed to access the _eventsMap */
 		std::map<size_t, Buffer> _eventsMap;     /**< This map contains the relation tid->id */
@@ -681,6 +674,12 @@ namespace profiler {
 
 		~InfoThread();
 
+		/** Emit the thread stop event, once. */
+		void stop();
+
+		/// Outlives this object: ~Global runs before or after ~InfoThread, depending on the platform.
+		static inline thread_local bool stopped = false;
+
 #ifdef __linux__
 		/** Returns the shared PerfCounter for the given counter names on this thread,
 		    creating and resetting it once if it does not yet exist.
@@ -750,7 +749,8 @@ namespace profiler {
 		{
 			killPool(); // kills the thread pool when needed.
 
-			getInfoThread().eventsBuffer.emplaceEvent(threadEventID, 0);
+			if (!InfoThread::stopped)
+				getInfoThread().stop();
 
 			_buffersSet.createROW(traceDirectory);
 
@@ -1268,14 +1268,21 @@ namespace profiler {
 		, _id(eventsBuffer._header._id)
 	{
 		PROFILER_ASSERT(_tid == eventsBuffer._header._tid);
-		if (_id > 1)
-			eventsBuffer.emplaceEvent(infoGlobal.threadEventID, 1);
+		eventsBuffer.emplaceEvent(infoGlobal.threadEventID, 1);
 	}
 
 	inline InfoThread::~InfoThread()
 	{
-		if (_id > 1)
-			eventsBuffer.emplaceEvent(infoGlobal.threadEventID, 0);
+		stop();
+	}
+
+	inline void InfoThread::stop()
+	{
+		if (stopped)
+			return;
+
+		eventsBuffer.emplaceEvent(infoGlobal.threadEventID, 0);
+		stopped = true;
 	}
 
 
