@@ -27,9 +27,7 @@ namespace profiler::detail {
 	}
 }
 
-// Always-on internal check, independent of NDEBUG.  <cassert> is not used:
-// forcing assert() on here would require toggling NDEBUG, which changes the
-// behavior of assert() in the including code.
+// Always on; does not touch NDEBUG.
 #define PROFILER_ASSERT(CONDITION)                                                  \
 	((CONDITION) ? static_cast<void>(0)                                             \
 	             : profiler::detail::assertFailed(#CONDITION, __FILE__, __LINE__))
@@ -145,8 +143,7 @@ namespace {
 
 #endif // defined(WIN32)
 
-// External linkage is required: the static locals below must be the same
-// objects in every translation unit, otherwise each one gets its own time origin.
+// Not anonymous: the statics must be shared by all translation units.
 namespace profiler::detail {
 
 	//! Get nanoseconds since the trace begins for a given timePoint
@@ -181,15 +178,11 @@ namespace profiler {
 	/** Type used for event IDs and sub-value indices throughout the profiler. */
 	using EventId = uint16_t;
 
-	/** Type used for event measurement values.
-	    Each EventEntry stores 48 bits; larger values saturate at maxEventValue. */
+	/** Type used for event measurement values; EventEntry stores 48 bits. */
 	using EventValue = uint64_t;
 
-	/** Largest value an EventEntry can store. */
 	inline constexpr EventValue maxEventValue = (EventValue{1} << 48) - 1;
-
-	/** Largest timestamp in nanoseconds an EventEntry can store (~78 hours). */
-	inline constexpr uint64_t maxEventTime = (uint64_t{1} << 48) - 1;
+	inline constexpr uint64_t maxEventTime = (uint64_t{1} << 48) - 1;  // ns, ~78 hours
 
 	/** Custom error class to handle them if needed. */
 	class profilerError : public std::exception {
@@ -236,14 +229,7 @@ namespace profiler {
 			same thread. So, I also save the threadId with every event in order to
 			make a right reconstruction latter.
 
-			Layout: two 64-bit words, 16 bytes, 8-byte alignment, no padding.
-			  word 0: _time (48 bits) | _id   (16 bits)
-			  word 1: _core (16 bits) | _value (48 bits)
-			All fields share one declared type: MSVC only packs adjacent
-			bit-fields of the same type into one storage unit.
-
-			Limits: _time saturates at maxEventTime and _value at
-			maxEventValue; see saturate(). */
+			16 bytes, no padding. One declared type so MSVC packs the bit-fields. */
 		struct EventEntry {
 			const uint64_t _time  : 48;
 			const uint64_t _id    : 16;
@@ -253,11 +239,7 @@ namespace profiler {
 			static inline std::atomic_flag timeOverflowReported = ATOMIC_FLAG_INIT;
 			static inline std::atomic_flag valueOverflowReported = ATOMIC_FLAG_INIT;
 
-			/** Clamp \a v to \a max.
-			    Saturation keeps timestamps monotonic and counters from looking
-			    reset, which wrapping would not.  The first overflow of each field
-			    prints a warning to stderr; later ones are silent, because one
-			    message per event would flood the output. */
+			/** Clamp \a v to \a max; warn on the first overflow of each field. */
 			static uint64_t saturate(
 				uint64_t v, uint64_t max, const char *field, EventId id, std::atomic_flag &reported
 			) {
@@ -286,7 +268,6 @@ namespace profiler {
 			}
 		};
 
-		// The parser reads these records raw: the layout is the file format.
 		static_assert(sizeof(EventEntry) == 16 && alignof(EventEntry) == 8,
 		              "EventEntry must be 16 bytes, 8-byte aligned, without padding");
 
@@ -639,7 +620,7 @@ namespace profiler {
 		std::string_view name;
 		uint32_t type;
 		uint64_t config;
-		bool countKernel = false;  //!< Open with exclude_kernel=0; needs perf_event_paranoid <= 1 or CAP_PERFMON.
+		bool countKernel = false;  //!< exclude_kernel=0; needs perf_event_paranoid <= 1
 
 		constexpr bool operator<(std::string_view other) const { return name < other; }
 	};
@@ -650,10 +631,8 @@ namespace profiler {
 	    and CPU migrations, so deltas always reflect only this thread's activity
 	    regardless of which core it runs on.
 
-	    Counters exclude kernel-mode activity unless countKernel is set.
-	    context-switches and cpu-migrations set it: the scheduler emits both
-	    events with kernel-mode registers, so exclude_kernel filters out every
-	    occurrence and the counter always reads 0. */
+	    The scheduler emits context-switches and cpu-migrations in kernel
+	    mode: with exclude_kernel they always read 0. */
 	constexpr PerfCounterSpec allCounters[] = {
 		{"branch-instructions",     PERF_TYPE_HARDWARE, PERF_COUNT_HW_BRANCH_INSTRUCTIONS},
 		{"branch-misses",           PERF_TYPE_HARDWARE, PERF_COUNT_HW_BRANCH_MISSES},
@@ -750,6 +729,8 @@ namespace profiler {
 			if (!std::filesystem::create_directory(traceDirectory))
 				throw profilerError("Cannot create traces directory: " + traceDirectory);
 
+			_namesSet.registerValueName("Waiting", "", 0, mutexID, mutexWaitingValue);
+
 #ifdef __linux__
 			// Pre-register all known perf counter names so their IDs are assigned
 			// deterministically at startup, regardless of which counters are actually
@@ -792,6 +773,8 @@ namespace profiler {
 
 		const EventId threadEventID;
 		const EventId mutexID;
+
+		static constexpr EventId mutexWaitingValue = 1;  //!< mutexID value while waiting for a lock
 
 	};
 
@@ -857,26 +840,15 @@ namespace profiler {
 
 		This is an intrumented mutex wrapper intended to register information
 		about lock contentions.
+
+		At most 65534 mutexes per run (16-bit ids, never reused); the
+		constructor throws profilerError beyond that.
 		*/
 	class mutex {
 	public:
-		mutex() noexcept
+		mutex()
+			: _id(nextId())
 		{
-			unsigned char expected = 0;
-			// Globals: 0 = no initialized, 1 = initialization in progress, 2 = already initialized
-			if (registered.compare_exchange_strong(expected, 1)) {
-
-				[[maybe_unused]] EventId wait_value
-					= registerName("Waiting", "", 0, infoGlobal.mutexID, waiting_value);
-				PROFILER_ASSERT(waiting_value == wait_value);
-
-				registered.store(2); // Perform this always at the end if the initialization.
-			}
-
-			// block until the init members are set. This is very unlikely needed, but may happen.
-			while (registered.load() != 2);
-
-			_id = _counter.fetch_add(1, std::memory_order_relaxed);
 			registerName("mutex_" + std::to_string(_id), "", 0, infoGlobal.mutexID, _id);
 		}
 
@@ -884,7 +856,7 @@ namespace profiler {
 
 		void lock()
 		{
-			INSTRUMENT_EVENT(infoGlobal.mutexID, waiting_value)
+			INSTRUMENT_EVENT(infoGlobal.mutexID, Global::mutexWaitingValue)
 			_lock.lock();
 			INSTRUMENT_EVENT(infoGlobal.mutexID, _id)
 		}
@@ -905,11 +877,21 @@ namespace profiler {
 		}
 
 	private:
-		static inline std::atomic<unsigned char> registered = 0;
-		static constexpr EventId waiting_value = 1;                          /// Reserve the event 1 to blocked by a mutex
-		static inline std::atomic<EventId> _counter = waiting_value + 1;     /// The lock counter starts after it
+		static EventId nextId()
+		{
+			const uint64_t id = _counter.fetch_add(1, std::memory_order_relaxed);
+			if (id > NameSet::maxEvent)
+				throw profilerError(
+					"Too many profiler::mutex objects: at most "
+					+ std::to_string(NameSet::maxEvent - Global::mutexWaitingValue)
+					+ " can be constructed per run");
+			return static_cast<EventId>(id);
+		}
 
-		EventId _id;
+		/// Starts after the reserved values; 64 bits to detect exhaustion.
+		static inline std::atomic<uint64_t> _counter = Global::mutexWaitingValue + 1;
+
+		const EventId _id;
 		std::mutex _lock;
 	};
 
@@ -972,9 +954,7 @@ namespace profiler {
 			        infoGlobal._namesSet.lookupEventName(name)};
 		}
 
-		/** Describes the current perf_event_paranoid level, for error messages only.
-		    The level is never checked before perf_event_open: the kernel also
-		    grants access through root or CAP_PERFMON, which the level does not show. */
+		/** Current perf_event_paranoid level, for error messages. */
 		static std::string describeParanoid()
 		{
 			if (int val = 0; std::ifstream("/proc/sys/kernel/perf_event_paranoid") >> val)
@@ -1067,8 +1047,8 @@ namespace profiler {
 		void closeAll() noexcept
 		{
 			if (_fd >= 0) { ::close(_fd); _fd = -1; }
-			for (size_t i = 0; i < _n - 1; ++i)
-				if (_memberFds[i] >= 0) { ::close(_memberFds[i]); _memberFds[i] = -1; }
+			for (int &fd : _memberFds)
+				if (fd >= 0) { ::close(fd); fd = -1; }
 		}
 
 		/** Returns the human-readable PMU class name for a PERF_TYPE_* constant. */
@@ -1121,8 +1101,7 @@ namespace profiler {
 						+ " counters in one group (different PMUs)");
 			}
 
-			// Pass 2: open FDs.  The kernel decides on permissions; a failure
-			// is reported below with its errno.
+			// Pass 2: open FDs.
 			size_t idx = 0;
 			size_t memberIdx = 0;
 			for (const std::string &name : names)
@@ -1177,7 +1156,7 @@ namespace profiler {
 
 			// _readBuf[0] == nr; counter values at [1.._n]
 			for (size_t i = 0; i < _n; ++i)
-				values[i] = _readBuf[i + 1];  // EventEntry saturates and reports overflow
+				values[i] = _readBuf[i + 1];
 			return values;
 		}
 
@@ -1377,10 +1356,7 @@ namespace profiler {
     The group is reset to zero at construction; subsequent calls emit
     absolute values since that reset.
 
-    If the group cannot be opened (e.g. unsupported counter name,
-    incompatible counter types, missing permissions) a profilerError is
-    thrown.  A failed open is retried, and throws again, on every later
-    call from the same thread.
+    If the group cannot be opened a profilerError is thrown.
 
     Only available on Linux. On other platforms this macro expands to nothing. */
 #ifdef __linux__
@@ -1389,6 +1365,8 @@ namespace profiler {
 #define PROFILER_NARGS_I(_1,_2,_3,_4,_5,_6,_7,_8,N,...) N
 #define INSTRUMENT_PERF(...)                                                          \
 	{                                                                                 \
+		static_assert(sizeof(#__VA_ARGS__) > 1,                                       \
+			"INSTRUMENT_PERF: at least one counter name is required");                \
 		static_assert(PROFILER_NARGS(__VA_ARGS__) <= 4,                               \
 			"INSTRUMENT_PERF: at most 4 counters per call");                          \
 		thread_local static profiler::PerfCounter &                                   \

@@ -122,8 +122,7 @@ public:
 		uint64_t _startGTime;
 	};
 
-	//! Event record matching the layout written by Profiler.hpp:
-	//! two 64-bit words, 16 bytes, 8-byte alignment, no padding.
+	//! Event record matching the layout written by Profiler.hpp
 	struct EventEntry {
 		uint64_t _time  : 48;
 		uint64_t _id    : 16;
@@ -243,7 +242,7 @@ public:
 			allCores.insert(tf._coresList.begin(), tf._coresList.end());
 			startGTime = std::min(startGTime, tf._header->_startGTime);
 			if (tf._header->_nentries > 0) {
-				// Copy the bit-fields: std::min/max take references, which cannot bind to them.
+				// References cannot bind to bit-fields.
 				const uint64_t fileFirst = tf.begin()->_time;
 				const uint64_t fileLast  = (tf.end() - 1)->_time;
 				firstTime = std::min(firstTime, fileFirst);

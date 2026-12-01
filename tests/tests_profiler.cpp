@@ -83,8 +83,7 @@ DEFINE_TEST(test_scope) {
 	}
 }
 
-// INSTRUMENT_SCOPE: a value above 16 bits must not be truncated.
-// 65536 used to wrap to 0, which is the end-of-event value, and abort.
+// INSTRUMENT_SCOPE: values above 16 bits are not truncated
 DEFINE_TEST(test_scope_large_value) {
 	INSTRUMENT_SCOPE(large_value_scope, 65536);
 }
@@ -137,6 +136,25 @@ DEFINE_TEST(test_value_overflow) {
 	INSTRUMENT_EVENT(id, profiler::maxEventValue + 1)
 	INSTRUMENT_EVENT(id, profiler::maxEventValue + 2)
 	INSTRUMENT_EVENT(id, 0)
+}
+
+// profiler::mutex: lock, unlock, try_lock; more than 65534 mutexes must throw
+DEFINE_TEST(test_mutex) {
+	profiler::mutex m;
+	m.lock();
+	m.unlock();
+	if (!m.try_lock())
+		throw std::runtime_error("try_lock failed on a free mutex");
+	m.unlock();
+
+	try {
+		for (size_t i = 0; i < 70000; ++i) {
+			profiler::mutex many;
+		}
+	} catch (const profiler::profilerError &) {
+		return;
+	}
+	throw std::runtime_error("Expected profilerError after exhausting the mutex ids");
 }
 
 // INSTRUMENT_FUNCTION across multiple threads
@@ -231,8 +249,7 @@ DEFINE_TEST(test_perf_cache_counters) {
 }
 
 // INSTRUMENT_PERF: task-clock and context-switches around a compute loop.
-// context-switches counts kernel activity: it requires perf_event_paranoid <= 1
-// or CAP_PERFMON; skipped gracefully otherwise.
+// context-switches needs perf_event_paranoid <= 1; skipped gracefully otherwise.
 DEFINE_TEST(test_perf_branch_counters) {
 	INSTRUMENT_FUNCTION();
 	std::vector<size_t> v(10000);
@@ -332,8 +349,7 @@ DEFINE_TEST(test_perf_syscall_unknown) {
 }
 
 // INSTRUMENT_PERF: syscall tracepoint counting write() calls around actual I/O.
-// Requires a readable tracefs and permission to count kernel events
-// (perf_event_paranoid <= 1 or CAP_PERFMON); skipped gracefully otherwise.
+// Requires readable tracefs and perf_event_paranoid <= 1; skipped gracefully otherwise.
 DEFINE_TEST(test_perf_syscall_tracepoint) {
 	INSTRUMENT_FUNCTION();
 #ifndef __linux__
@@ -347,7 +363,7 @@ DEFINE_TEST(test_perf_syscall_tracepoint) {
 		}
 		INSTRUMENT_PERF("syscall:write");
 	} catch (const profiler::profilerError &) {
-		return;  // tracefs not readable or kernel events not permitted
+		return;  // tracepoints not available
 	}
 }
 
