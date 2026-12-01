@@ -83,6 +83,12 @@ DEFINE_TEST(test_scope) {
 	}
 }
 
+// INSTRUMENT_SCOPE: a value above 16 bits must not be truncated.
+// 65536 used to wrap to 0, which is the end-of-event value, and abort.
+DEFINE_TEST(test_scope_large_value) {
+	INSTRUMENT_SCOPE(large_value_scope, 65536);
+}
+
 // INSTRUMENT_FUNCTION + INSTRUMENT_SCOPE + INSTRUMENT_SCOPE_UPDATE
 DEFINE_TEST(test_scope_update) {
 	INSTRUMENT_FUNCTION();

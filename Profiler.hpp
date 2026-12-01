@@ -834,7 +834,7 @@ namespace profiler {
 		ProfilerGuard& operator=(const ProfilerGuard &) = delete;
 
 		//! Guard constructor
-		ProfilerGuard(EventId id, EventId value)
+		ProfilerGuard(EventId id, EventValue value)
 			: _id(id)
 		{
 			PROFILER_ASSERT(value != 0);
@@ -927,9 +927,9 @@ namespace profiler {
 	    Opened with pid=0, cpu=-1: each event follows the calling thread
 	    across CPU migrations.
 
-	    If any perf_event_open call fails the whole group is marked invalid
-	    (all FDs closed) and a diagnostic is printed to stderr.  No
-	    fallback to standalone counters.
+	    If any perf_event_open call fails, all FDs are closed and the
+	    constructor throws profilerError.  No fallback to standalone
+	    counters.
 
 	    At most maxGroupSize counters per instance; enforced at the call
 	    site by a static_assert in INSTRUMENT_PERF. */
@@ -1377,9 +1377,10 @@ namespace profiler {
     The group is reset to zero at construction; subsequent calls emit
     absolute values since that reset.
 
-    If the group cannot be opened (e.g. incompatible counter types) the
-    whole group is marked invalid, a diagnostic is printed to stderr, and
-    no events are emitted.
+    If the group cannot be opened (e.g. unsupported counter name,
+    incompatible counter types, missing permissions) a profilerError is
+    thrown.  A failed open is retried, and throws again, on every later
+    call from the same thread.
 
     Only available on Linux. On other platforms this macro expands to nothing. */
 #ifdef __linux__
