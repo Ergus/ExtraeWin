@@ -48,7 +48,7 @@ namespace {
 	//! Return the cpuID starting by 1
 	inline unsigned int getCPUId()
 	{
-		return GetCurrentProcessorNumber();
+		return GetCurrentProcessorNumber() + 1;
 		// PROCESSOR_NUMBER procNumber;
 		// GetCurrentProcessorNumberEx(&procNumber);
 		// return procNumber.Group * 64 + procNumber.Number + 1;
