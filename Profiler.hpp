@@ -4,6 +4,7 @@
 
 #include <iostream>
 #include <string.h>
+#include <string_view>
 #include <vector>
 #include <fstream>
 #include <cstdlib>
@@ -817,6 +818,18 @@ namespace profiler {
 			return infoGlobal._namesSet.registerValueName(name, fileName, line, event, value);
 	}
 
+	/** Register a function event and name its value 1; returns the event id.
+	    An empty \a name selects \a signature. */
+	inline EventId registerFunction(
+		std::string_view name, const char *signature, const char *function,
+		const std::string &fileName, size_t line
+	) {
+		const EventId id = registerName(
+			std::string(name.empty() ? std::string_view(signature) : name), fileName, line, 0, 0);
+		registerName(function, fileName, line, id, 1);
+		return id;
+	}
+
 
 	/** Guard class (more info in the constructor docstring).
 
@@ -1283,6 +1296,17 @@ namespace profiler {
 #define TOKEN_PASTE(x, y) x##y
 #define CAT(X,Y) TOKEN_PASTE(X,Y)
 
+/** Shared body of the *_UPDATE macros: emit VALUE on event ID; name it on first use. */
+#define PROFILER_UPDATE(ID, VALUE, ...)                                             \
+	{                                                                               \
+		const profiler::EventValue __profiler_value = VALUE;                        \
+		[[maybe_unused]] static const profiler::EventId __profiler_registered =     \
+			profiler::registerName(std::string(__VA_ARGS__), __FILE__, __LINE__,    \
+				ID, static_cast<profiler::EventId>(__profiler_value));              \
+		profiler::Global::getInfoThread().eventsBuffer.emplaceEvent(              \
+			ID, __profiler_value);                                                  \
+	}
+
 /** Instrument a named scope.
 
    TAG is a plain identifier used as the event name and to connect
@@ -1302,15 +1326,7 @@ namespace profiler {
    An optional constant string names the first value emitted; otherwise
    __FILE__:__LINE__ is used. */
 #define INSTRUMENT_SCOPE_UPDATE(TAG, VALUE, ...)                                    \
-	{                                                                               \
-		const profiler::EventValue __profiler_value = VALUE;                        \
-		[[maybe_unused]] static const profiler::EventId __profiler_registered =     \
-			profiler::registerName(std::string(__VA_ARGS__), __FILE__, __LINE__,    \
-				CAT(__profiler_scope_id_,TAG),                                      \
-				static_cast<profiler::EventId>(__profiler_value));                  \
-		profiler::Global::getInfoThread().eventsBuffer.emplaceEvent(              \
-			CAT(__profiler_scope_id_,TAG), __profiler_value);                       \
-	}
+	PROFILER_UPDATE(CAT(__profiler_scope_id_,TAG), VALUE, __VA_ARGS__)
 
 /** Main macro to instrument functions.
 
@@ -1319,14 +1335,11 @@ namespace profiler {
    calling scope finalizes.
    This is intended to be called immediately after a function starts.
    The optional name is read once: it must be constant. */
-#define INSTRUMENT_FUNCTION(...)										\
-	static const std::string __profiler_function_name =                       \
-		std::string_view(__VA_ARGS__).empty() ? FUNC_NAME : std::string(__VA_ARGS__); \
-	static const profiler::EventId __profiler_function_id =						\
-		profiler::registerName(__profiler_function_name, __FILE__, __LINE__, 0, 0);  \
-    static profiler::EventId CAT(__profiler_function_,__LINE__) =			\
-        profiler::registerName(__func__, __FILE__, __LINE__, __profiler_function_id, 1); \
-	profiler::ProfilerGuard __guard(__profiler_function_id, CAT(__profiler_function_,__LINE__));
+#define INSTRUMENT_FUNCTION(...)                                                      \
+	static const profiler::EventId __profiler_function_id =                           \
+		profiler::registerFunction(std::string_view(__VA_ARGS__), FUNC_NAME,          \
+			__func__, __FILE__, __LINE__);                                            \
+	profiler::ProfilerGuard __guard(__profiler_function_id, 1);
 
 
 /** Emit a new value on the event opened by INSTRUMENT_FUNCTION.
@@ -1340,15 +1353,7 @@ namespace profiler {
 	@param VALUE the numeric value for the event (must be != 0 and != 1);
 	it is read on every call. */
 #define INSTRUMENT_FUNCTION_UPDATE(VALUE, ...)                                      \
-	{                                                                               \
-		const profiler::EventValue __profiler_value = VALUE;                        \
-		[[maybe_unused]] static const profiler::EventId __profiler_registered =     \
-			profiler::registerName(std::string(__VA_ARGS__), __FILE__, __LINE__,    \
-				__profiler_function_id,                                             \
-				static_cast<profiler::EventId>(__profiler_value));                  \
-		profiler::Global::getInfoThread().eventsBuffer.emplaceEvent(              \
-			__profiler_function_id, __profiler_value);                              \
-	}
+	PROFILER_UPDATE(__profiler_function_id, VALUE, __VA_ARGS__)
 
 /** Emit one or more hardware/software performance counter values.
 
