@@ -957,16 +957,6 @@ namespace profiler {
 			return static_cast<int>(syscall(SYS_perf_event_open, &attr, 0, -1, groupFd, 0));
 		}
 
-		/** Open a named hardware or software counter from the static table. */
-		static std::pair<int, EventId> openNamedCounter(std::string_view name, int groupFd)
-		{
-			const auto it = std::lower_bound(std::begin(allCounters), std::end(allCounters), name);
-			if (it == std::end(allCounters) || it->name != name)
-				throw profilerError("INSTRUMENT_PERF: unsupported counter '" + std::string(name) + "'");
-			return {openPerfEvent(it->type, it->config, !it->countKernel, groupFd),
-			        infoGlobal._namesSet.lookupEventName(name)};
-		}
-
 		/** Current perf_event_paranoid level, for error messages. */
 		static std::string describeParanoid()
 		{
@@ -1039,29 +1029,33 @@ namespace profiler {
 			throw profilerError("INSTRUMENT_PERF: unknown syscall 'syscall:" + std::string(syscallName) + "'");
 		}
 
-		/** Open a syscall tracepoint counter by syscall name (e.g. "read", "write").
-
-		    Unlike hardware/software counters, tracepoints fire in kernel space so
-		    exclude_kernel must be 0. The pid=0/cpu=-1 binding keeps the counter
-		    thread-local: only syscalls from the calling thread are counted.
-
-		    Returns -1 (with errno set) if the tracepoint exists but cannot be opened
-		    due to permissions. Throws profilerError if the syscall name is unknown. */
-		static std::pair<int, EventId> openSyscallTracepoint(std::string_view syscallName, int groupFd)
+		/** What perf_event_open needs for one counter, plus its profiler event id. */
+		struct Resolved
 		{
-			const uint64_t traceId = findSyscallTracepointId(syscallName);
-			const EventId id = registerName("syscall:" + std::string(syscallName), "", 0, 0, 0);
-			return {openPerfEvent(PERF_TYPE_TRACEPOINT, traceId, false, groupFd), id};
-		}
+			uint32_t type;
+			uint64_t config;
+			bool excludeKernel;
+			EventId id;
+		};
 
-		/** Open one counter (named or syscall tracepoint) into the given group.
-		    Returns the file descriptor and the profiler event ID for the counter. */
-		std::pair<int, EventId> openOne(std::string_view name, int groupFd)
+		/** Resolve a counter name: "syscall:<name>" or an entry of allCounters.
+		    Throws profilerError if the name is not supported. */
+		static Resolved resolve(std::string_view name)
 		{
 			static constexpr std::string_view syscallPrefix = "syscall:";
 			if (name.substr(0, syscallPrefix.size()) == syscallPrefix)
-				return openSyscallTracepoint(name.substr(syscallPrefix.size()), groupFd);
-			return openNamedCounter(name, groupFd);
+				// Tracepoints fire in kernel space: exclude_kernel must be 0.
+				return {PERF_TYPE_TRACEPOINT,
+				        findSyscallTracepointId(name.substr(syscallPrefix.size())),
+				        false,
+				        registerName(std::string(name), "", 0, 0, 0)};
+
+			const auto it = std::lower_bound(std::begin(allCounters), std::end(allCounters), name);
+			if (it == std::end(allCounters) || it->name != name)
+				throw profilerError("INSTRUMENT_PERF: unsupported counter '" + std::string(name) + "'");
+
+			return {it->type, it->config, !it->countKernel,
+			        infoGlobal._namesSet.lookupEventName(name)};
 		}
 
 		/** Close all open FDs and reset _fd to -1. */
@@ -1084,80 +1078,55 @@ namespace profiler {
 			}
 		}
 
-		/** Returns the PERF_TYPE_* for a counter name, validating that the name is
-		    known.  Syscall tracepoints ("syscall:X") return PERF_TYPE_TRACEPOINT
-		    without checking whether the specific syscall exists in tracefs (that
-		    check is deferred to findSyscallTracepointId).
-		    Throws profilerError for unrecognised named counters. */
-		static uint32_t counterType(std::string_view name)
-		{
-			static constexpr std::string_view syscallPrefix = "syscall:";
-			if (name.substr(0, syscallPrefix.size()) == syscallPrefix)
-				return PERF_TYPE_TRACEPOINT;
-			const auto it = std::lower_bound(std::begin(allCounters), std::end(allCounters), name);
-			if (it == std::end(allCounters) || it->name != name)
-				throw profilerError("INSTRUMENT_PERF: unsupported counter '" + std::string(name) + "'");
-			return it->type;
-		}
-
 	public:
 		explicit PerfCounter(const std::vector<std::string> &names)
 		{
 			_n = names.size();
 			_memberFds.fill(-1);
 
-			// Pass 1: validate names and check group type compatibility.
+			// Pass 1: resolve the names and check group type compatibility.
 			// All counters in a perf event group must share the same PMU
 			// (hardware, software, or tracepoint — mixing is not supported).
-			uint32_t groupType = std::numeric_limits<uint32_t>::max();
-			for (const std::string &name : names)
+			std::array<Resolved, maxGroupSize> counters;
+			for (size_t i = 0; i < _n; ++i)
 			{
-				const uint32_t type = counterType(std::string_view(name));
-				if (groupType == std::numeric_limits<uint32_t>::max())
-					groupType = type;
-				else if (type != groupType)
+				counters[i] = resolve(names[i]);
+				_ids[i] = counters[i].id;
+				if (counters[i].type != counters[0].type)
 					throw profilerError(
-						"INSTRUMENT_PERF: cannot mix " + std::string(typeName(groupType))
-						+ " and " + std::string(typeName(type))
+						"INSTRUMENT_PERF: cannot mix " + std::string(typeName(counters[0].type))
+						+ " and " + std::string(typeName(counters[i].type))
 						+ " counters in one group (different PMUs)");
 			}
 
-			// Pass 2: open FDs.
-			try
+			// Pass 2: open FDs.  Nothing was opened before this point.
+			for (size_t i = 0; i < _n; ++i)
 			{
-				size_t idx = 0;
-				size_t memberIdx = 0;
-				for (const std::string &name : names)
+				const int fd = openPerfEvent(
+					counters[i].type, counters[i].config, counters[i].excludeKernel, _fd);
+				if (fd < 0)
 				{
-					const auto [fd, id] = openOne(std::string_view(name), _fd);
-					_ids[idx++] = id;
-					if (_fd < 0 && fd >= 0)
-						_fd = fd;
-					else if (_fd >= 0 && fd >= 0)
-						_memberFds[memberIdx++] = fd;
-					else
-					{
-						const int err = errno;
-						const auto makeGroupDesc = [&names]() {
-							return std::accumulate(
-								names.begin(), names.end(),
-								std::string("["),
-								[](std::string acc, const std::string &n) {
-									if (acc.size() > 1) acc += ", ";
-									return acc + "'" + n + "'";
-								}) + ']';
-						};
-						throw profilerError(
-							"INSTRUMENT_PERF: failed to open counter '" + name
-							+ "' in group " + makeGroupDesc() + ": "
-							+ strerror(err) + groupOpenHint(err));
-					}
+					const int err = errno;
+					closeAll();
+					const auto makeGroupDesc = [&names]() {
+						return std::accumulate(
+							names.begin(), names.end(),
+							std::string("["),
+							[](std::string acc, const std::string &n) {
+								if (acc.size() > 1) acc += ", ";
+								return acc + "'" + n + "'";
+							}) + ']';
+					};
+					throw profilerError(
+						"INSTRUMENT_PERF: failed to open counter '" + names[i]
+						+ "' in group " + makeGroupDesc() + ": "
+						+ strerror(err) + groupOpenHint(err));
 				}
-			}
-			catch (...)
-			{
-				closeAll();
-				throw;
+
+				if (i == 0)
+					_fd = fd;
+				else
+					_memberFds[i - 1] = fd;
 			}
 
 			ioctl(_fd, PERF_EVENT_IOC_RESET, PERF_IOC_FLAG_GROUP);
