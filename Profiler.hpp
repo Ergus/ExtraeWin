@@ -96,6 +96,10 @@ namespace {
 #include <sys/syscall.h>
 #endif
 
+#ifdef __CYGWIN__
+extern "C" int sched_getcpu(void);  // <sched.h> hides it without _GNU_SOURCE
+#endif
+
 #ifdef _PSTL_PAR_BACKEND_TBB // This macro is defined in gcc libraries
 #include <oneapi/tbb/global_control.h>
 #include <new>
