@@ -939,7 +939,6 @@ namespace profiler {
 		std::array<int, maxGroupSize>              _memberFds {};
 		std::array<EventId, maxGroupSize>          _ids {};
 		size_t                                     _n = 0;
-		mutable std::array<uint64_t, 1 + maxGroupSize> _readBuf {};
 
 		/** Low-level wrapper around perf_event_open.
 		    groupFd == -1: open as group leader and set PERF_FORMAT_GROUP.
@@ -1137,31 +1136,24 @@ namespace profiler {
 		PerfCounter(const PerfCounter &) = delete;
 		PerfCounter & operator=(const PerfCounter &) = delete;
 
-		bool valid() const noexcept
-		{
-			return _fd >= 0;
-		}
-
 		/** Read all N counters in one syscall; returns absolute values since reset.
 		    Only valid entries [0.._n) are meaningful. */
 		std::array<EventValue, maxGroupSize> readAll() const noexcept
 		{
 			std::array<EventValue, maxGroupSize> values {};
+			std::array<uint64_t, 1 + maxGroupSize> buffer;
 			const size_t expected = (1 + _n) * sizeof(uint64_t);
-			if (::read(_fd, _readBuf.data(), expected) != static_cast<ssize_t>(expected))
+			if (::read(_fd, buffer.data(), expected) != static_cast<ssize_t>(expected))
 				return values;
 
-			// _readBuf[0] == nr; counter values at [1.._n]
+			// buffer[0] == nr; counter values at [1.._n]
 			for (size_t i = 0; i < _n; ++i)
-				values[i] = _readBuf[i + 1];
+				values[i] = buffer[i + 1];
 			return values;
 		}
 
 		void emitAll(Buffer &buf)
 		{
-			if (!valid())
-				return;
-
 			const std::array<EventValue, maxGroupSize> values = readAll();
 			std::array<std::pair<EventId, EventValue>, maxGroupSize> events;
 			for (size_t i = 0; i < _n; ++i)
