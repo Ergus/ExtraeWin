@@ -161,3 +161,44 @@ jobs:
       - name: Test
         working-directory: build
         run: ctest --output-on-failure
+
+  msys2:
+    name: Test on Windows with MSYS2 ${{ matrix.config.msystem }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+        # UCRT64: native Windows toolchain (MinGW-w64). MSYS: Cygwin-based.
+        - {msystem: UCRT64, packages: "mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja"}
+        - {msystem: MSYS,   packages: "gcc cmake ninja"}
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+      - name: Keep LF line endings
+        shell: pwsh
+        run: git config --global core.autocrlf input
+
+      - uses: actions/checkout@v6
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.config.msystem }}
+          update: true
+          install: ${{ matrix.config.packages }}
+
+      - name: Prints
+        run: g++ --version
+
+      - name: Configure CMake
+        run: cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Debug
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        working-directory: build
+        run: ctest --output-on-failure
