@@ -21,6 +21,24 @@ Unlike sampler profiler this is an instrumentation profiler intended
 to work minimizing the overhead and execution perturbation, and
 providing more accurate numbers for system call counters.
 
+Supported platforms
+-------------------
+
+A C++17 compiler is required.
+
+| Platform | Toolchain | `INSTRUMENT_PERF` |
+|---|---|---|
+| GNU/Linux (x86-64 and ARM64, glibc and musl) | GCC, Clang | Yes |
+| Windows | MSVC | No |
+| Windows with MSYS2 UCRT64 | GCC (MinGW-w64) | No |
+| Windows with Cygwin or MSYS2 MSYS | GCC | No |
+
+Each of them has a job in the CI workflow. Where `INSTRUMENT_PERF` is not
+available it expands to nothing.
+
+On any other platform the header stops with a compile error when the profiler
+is enabled. With `PROFILER_ENABLED` 0 or not defined it compiles everywhere.
+
 Limitations
 -----------
 
