@@ -21,7 +21,6 @@
 #include <string>
 #include <iostream>
 #include <fstream>
-#include <set>
 #include <iomanip>
 #include <algorithm>
 #include <filesystem>
@@ -135,7 +134,7 @@ public:
 
 	const TraceHeader *_header = nullptr;
 	const EventEntry  *_events = nullptr;
-	std::set<uint16_t> _coresList;
+	uint16_t _maxCore = 0;
 
 	TraceFile() = delete;
 	TraceFile(const TraceFile &) = delete;
@@ -146,7 +145,7 @@ public:
 		, _mappedSize(other._mappedSize)
 		, _header(other._header)
 		, _events(other._events)
-		, _coresList(std::move(other._coresList))
+		, _maxCore(other._maxCore)
 	{
 		other._mapped = MAP_FAILED;
 		other._mappedSize = 0;
@@ -169,7 +168,7 @@ public:
 		std::cout << " -> " << _header->_nentries << " events ("
 		          << (_header->_nentries * sizeof(EventEntry)) << " bytes)" << std::endl;
 
-		// Sequential scan: validate monotonicity and collect core IDs
+		// Sequential scan: validate monotonicity and find the highest core ID
 		uint64_t lastTime = 0;
 		for (size_t i = 0; i < _header->_nentries; ++i) {
 			if (i > 0 && _events[i]._time < lastTime)
@@ -177,7 +176,7 @@ public:
 					"Non-monotonic timestamp at event " + std::to_string(i)
 					+ " in file: " + path.string());
 			lastTime = _events[i]._time;
-			_coresList.insert(static_cast<uint16_t>(_events[i]._core));
+			_maxCore = std::max(_maxCore, static_cast<uint16_t>(_events[i]._core));
 		}
 	}
 
@@ -236,12 +235,12 @@ public:
 	friend std::ostream& operator<<(std::ostream& os, const ParsedTraces& in)
 	{
 		// Collect metadata from file headers and the core scan done at open time
-		std::set<uint16_t> allCores;
+		uint16_t maxCore = 0;
 		uint64_t startGTime = std::numeric_limits<uint64_t>::max();
 		uint64_t lastTime   = 0;
 
 		for (const TraceFile &tf : in._traceMap) {
-			allCores.insert(tf._coresList.begin(), tf._coresList.end());
+			maxCore = std::max(maxCore, tf._maxCore);
 			startGTime = std::min(startGTime, tf._header->_startGTime);
 			if (tf._header->_nentries > 0) {
 				// References cannot bind to bit-fields.
@@ -255,7 +254,7 @@ public:
 		os << "#Paraver "
 		   << std::put_time(std::localtime(&localTime), "(%d/%m/%Y at %H:%M):")
 		   << lastTime << "_ns:1("
-		   << *std::max_element(allCores.begin(), allCores.end()) << "):1:1("
+		   << maxCore << "):1:1("
 		   << in._traceMap.size() << ":1)\n";
 
 		// Seed min-heap with the first entry of each non-empty file
