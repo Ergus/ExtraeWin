@@ -293,6 +293,18 @@ DEFINE_TEST(test_no_events_rejected)
 	assert(runParser(gParserPath, tmp.path) != 0);
 }
 
+/** An output file that cannot be created must cause the parser to fail. */
+DEFINE_TEST(test_output_not_writable)
+{
+	TempDir tmp;
+
+	const std::vector<EventEntry> events = {{100, 1, 0, 1}, {200, 1, 0, 0}};
+	writeTraceFile(tmp.path / "thread_1.bin", 1, 1001, 1000000000ULL, events);
+	std::filesystem::create_directory(tmp.path / "Trace.prv");
+
+	assert(runParser(gParserPath, tmp.path) != 0);
+}
+
 /** Non-monotonic timestamps in a trace file must cause the parser to fail. */
 DEFINE_TEST(test_non_monotonic_rejected)
 {
