@@ -71,6 +71,9 @@ Instrumentation macros
 
 All macros expand to nothing when `PROFILER_ENABLED` is 0 or not defined.
 
+Names passed to the macros are read once per call site and must be constant.
+Values are read on every call.
+
 ### `INSTRUMENT_FUNCTION([name])`
 
 Place at the top of a function body. Emits a begin event on entry and an end
@@ -90,8 +93,8 @@ void myFunction() {
 
 Emits a new value on the event opened by `INSTRUMENT_FUNCTION` in the same
 scope. Use it to annotate phases within a function. `value` must be != 0 and
-!= 1. The optional `name` string labels the value in the PCF file; if omitted
-`__FILE__:__LINE__` is used.
+!= 1. The optional `name` string labels the first value emitted in the PCF
+file; if omitted `__FILE__:__LINE__` is used.
 
 ```cpp
 void myFunction() {
@@ -120,6 +123,7 @@ for (size_t i = 0; i < n; ++i) {
 
 Emits a new value on the event opened by `INSTRUMENT_SCOPE(TAG, ...)` in the
 same or a nested scope. Must appear after the matching `INSTRUMENT_SCOPE(TAG)`.
+The optional `name` string labels the first value emitted.
 
 ```cpp
 INSTRUMENT_SCOPE(work, 1);

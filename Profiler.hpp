@@ -1325,22 +1325,27 @@ namespace profiler {
 /** Emit a new value on the event opened by INSTRUMENT_SCOPE(TAG, ...).
 
    Must be called in the same scope or a nested scope after INSTRUMENT_SCOPE(TAG).
-   VALUE is the numeric value to emit (must be != 0).
-   An optional string argument sets the value name; otherwise __FILE__:__LINE__
-   is used. */
+   VALUE is the numeric value to emit (must be != 0); it is read on every call.
+   An optional constant string names the first value emitted; otherwise
+   __FILE__:__LINE__ is used. */
 #define INSTRUMENT_SCOPE_UPDATE(TAG, VALUE, ...)                                    \
-	static const profiler::EventId CAT(__profiler_scope_update_,__LINE__) =        \
-		profiler::registerName(std::string(__VA_ARGS__), __FILE__, __LINE__,        \
-			CAT(__profiler_scope_id_,TAG), VALUE);                                  \
-	profiler::Global::getInfoThread().eventsBuffer.emplaceEvent(                  \
-		CAT(__profiler_scope_id_,TAG), CAT(__profiler_scope_update_,__LINE__));
+	{                                                                               \
+		const profiler::EventValue __profiler_value = VALUE;                        \
+		[[maybe_unused]] static const profiler::EventId __profiler_registered =     \
+			profiler::registerName(std::string(__VA_ARGS__), __FILE__, __LINE__,    \
+				CAT(__profiler_scope_id_,TAG),                                      \
+				static_cast<profiler::EventId>(__profiler_value));                  \
+		profiler::Global::getInfoThread().eventsBuffer.emplaceEvent(              \
+			CAT(__profiler_scope_id_,TAG), __profiler_value);                       \
+	}
 
 /** Main macro to instrument functions.
 
    This macro creates a new event value = 1 for the __profiler_function_id event.
    The event start is emitted when the macro is called and extend until the
    calling scope finalizes.
-   This is intended to be called immediately after a function starts. */
+   This is intended to be called immediately after a function starts.
+   The optional name is read once: it must be constant. */
 #define INSTRUMENT_FUNCTION(...)										\
 	static const std::string __profiler_function_name =                       \
 		std::string_view(__VA_ARGS__).empty() ? FUNC_NAME : std::string(__VA_ARGS__); \
@@ -1357,15 +1362,20 @@ namespace profiler {
 	it references __profiler_function_id which that macro declares. A missing
 	INSTRUMENT_FUNCTION will produce a compiler error:
 	  "undeclared identifier '__profiler_function_id'"
-	An optional string argument sets the value name; otherwise __func__:__LINE__
-	is used.
-	@param VALUE the numeric value for the event (must be != 0 and != 1). */
-#define INSTRUMENT_FUNCTION_UPDATE(VALUE, ...)							\
-	static const profiler::EventId CAT(__profiler_function_,__LINE__) =			\
-		profiler::registerName(std::string(__VA_ARGS__), __FILE__, __LINE__, __profiler_function_id, VALUE); \
-	profiler::Global::getInfoThread().eventsBuffer.emplaceEvent(      \
-		__profiler_function_id, CAT(__profiler_function_,__LINE__)		\
-		);
+	An optional constant string names the first value emitted; otherwise
+	__FILE__:__LINE__ is used.
+	@param VALUE the numeric value for the event (must be != 0 and != 1);
+	it is read on every call. */
+#define INSTRUMENT_FUNCTION_UPDATE(VALUE, ...)                                      \
+	{                                                                               \
+		const profiler::EventValue __profiler_value = VALUE;                        \
+		[[maybe_unused]] static const profiler::EventId __profiler_registered =     \
+			profiler::registerName(std::string(__VA_ARGS__), __FILE__, __LINE__,    \
+				__profiler_function_id,                                             \
+				static_cast<profiler::EventId>(__profiler_value));                  \
+		profiler::Global::getInfoThread().eventsBuffer.emplaceEvent(              \
+			__profiler_function_id, __profiler_value);                              \
+	}
 
 /** Emit one or more hardware/software performance counter values.
 
@@ -1380,6 +1390,7 @@ namespace profiler {
     absolute values since that reset.
 
     If the group cannot be opened a profilerError is thrown.
+    Counter names are read once per thread: they must be constant.
 
     Only available on Linux. On other platforms this macro expands to nothing. */
 #ifdef __linux__
