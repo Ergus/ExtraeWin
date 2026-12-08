@@ -17,6 +17,7 @@
 #include <sstream>
 #include <iomanip>
 #include <map>
+#include <memory>
 #include <shared_mutex>
 
 namespace profiler::detail {
@@ -243,10 +244,10 @@ namespace profiler {
 
 			16 bytes, no padding. One declared type so MSVC packs the bit-fields. */
 		struct EventEntry {
-			const uint64_t _time  : 48;
-			const uint64_t _id    : 16;
-			const uint64_t _core  : 16;
-			const uint64_t _value : 48;
+			uint64_t _time  : 48;
+			uint64_t _id    : 16;
+			uint64_t _core  : 16;
+			uint64_t _value : 48;
 
 			static inline std::atomic_flag timeOverflowReported = ATOMIC_FLAG_INIT;
 			static inline std::atomic_flag valueOverflowReported = ATOMIC_FLAG_INIT;
@@ -266,16 +267,13 @@ namespace profiler {
 				return max;
 			}
 
+			EventEntry() = default;  // trivial: the buffer is allocated uninitialized
+
 			EventEntry(EventId id, EventValue value, uint64_t time, uint16_t core)
 				: _time(saturate(time, maxEventTime, "time", id, timeOverflowReported))
 				, _id(id)
 				, _core(core)
 				, _value(saturate(value, maxEventValue, "value", id, valueOverflowReported))
-			{
-			}
-
-			explicit EventEntry(EventId id, EventValue value)
-				: EventEntry(id, value, detail::getNanoseconds(), getCPUId())
 			{
 			}
 		};
@@ -289,7 +287,8 @@ namespace profiler {
 		const std::string _fileName;      //< Name of the binary file with trace information
 		std::ofstream _file;		      //< fstream with file open; every write will be appended and binary. >/
 
-		EventEntry *_entries {nullptr};   //< Buffer with entries; it will be flushed when the number of entries reach _maxEntries;
+		// Flushed when the number of entries reaches _maxEntries.
+		std::unique_ptr<EventEntry[]> _entries {new EventEntry[_maxEntries]};
 		size_t _nEntries {0};
 		bool _writeFailed {false};        //< A write error was already reported for this file
 
@@ -315,7 +314,7 @@ namespace profiler {
 
 			// Go to end and write the data
 			_file.seekp(0, std::ios_base::end);
-			_file.write(reinterpret_cast<char *>(_entries), _nEntries * sizeof(EventEntry));
+			_file.write(reinterpret_cast<char *>(_entries.get()), _nEntries * sizeof(EventEntry));
 			_file.flush();  // surface write errors now, not at close
 
 			if (!_file && !_writeFailed) {
@@ -329,6 +328,15 @@ namespace profiler {
 			_nEntries = 0;
 		}
 
+		void push(EventId id, EventValue value, uint64_t time, uint16_t core)
+		{
+			_entries[_nEntries++] = EventEntry(id, value, time, core);
+
+			PROFILER_ASSERT(_nEntries <= _maxEntries);
+			if (_nEntries == _maxEntries)
+				flushBuffer();
+		}
+
 	public:
 		// No copy
 		Buffer(Buffer &&) = delete;
@@ -340,25 +348,17 @@ namespace profiler {
 		) : _fileName(fileName)
 			, _header(id, tid, startGTime)
 		{
-			// Reserve memory for the buffer.
-			_entries = (EventEntry *) malloc(_maxEntries * sizeof(EventEntry));
-			PROFILER_ASSERT(_entries);
 		}
 
 		~Buffer()
 		{
 			flushBuffer(); // Flush all remaining events
-			free(_entries);
 			_file.close(); // close the file only at the end.
 		}
 
 		void emplaceEvent(EventId id, EventValue value)
 		{
-			new (&_entries[_nEntries++]) EventEntry(id, value);
-
-			PROFILER_ASSERT(_nEntries <= _maxEntries);
-			if (_nEntries == _maxEntries)
-				flushBuffer();
+			push(id, value, detail::getNanoseconds(), static_cast<uint16_t>(getCPUId()));
 		}
 
 		void emplaceMultipleEvents(const std::pair<EventId, EventValue> *events, size_t count)
@@ -366,13 +366,7 @@ namespace profiler {
 			const uint64_t t    = detail::getNanoseconds();
 			const uint16_t core = static_cast<uint16_t>(getCPUId());
 			for (size_t i = 0; i < count; ++i)
-			{
-				new (&_entries[_nEntries++]) EventEntry(events[i].first, events[i].second, t, core);
-
-				PROFILER_ASSERT(_nEntries <= _maxEntries);
-				if (_nEntries == _maxEntries)
-					flushBuffer();
-			}
+				push(events[i].first, events[i].second, t, core);
 		}
 
 		TraceHeader _header;
