@@ -138,6 +138,20 @@ DEFINE_TEST(test_value_overflow) {
 	INSTRUMENT_EVENT(id, 0)
 }
 
+// registerName: exhausting the automatic event ids must throw, not wrap
+DEFINE_TEST(test_event_ids_exhausted) {
+	profiler::EventId last = 0;
+	try {
+		for (size_t i = 0; i < 40000; ++i)
+			last = profiler::registerName("event_" + std::to_string(i), __FILE__, __LINE__, 0, 0);
+	} catch (const profiler::profilerError &) {
+		if (last != profiler::NameSet::maxEvent)
+			throw std::runtime_error("Event ids were not used up to the last one");
+		return;
+	}
+	throw std::runtime_error("Expected profilerError after exhausting the event ids");
+}
+
 // profiler::mutex: lock, unlock, try_lock; more than 65534 mutexes must throw
 DEFINE_TEST(test_mutex) {
 	profiler::mutex m;
