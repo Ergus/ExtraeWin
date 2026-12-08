@@ -239,7 +239,6 @@ public:
 		// Collect metadata from file headers and the core scan done at open time
 		std::set<uint16_t> allCores;
 		uint64_t startGTime = std::numeric_limits<uint64_t>::max();
-		uint64_t firstTime  = std::numeric_limits<uint64_t>::max();
 		uint64_t lastTime   = 0;
 
 		for (const TraceFile &tf : in._traceMap) {
@@ -247,10 +246,8 @@ public:
 			startGTime = std::min(startGTime, tf._header->_startGTime);
 			if (tf._header->_nentries > 0) {
 				// References cannot bind to bit-fields.
-				const uint64_t fileFirst = tf.begin()->_time;
-				const uint64_t fileLast  = (tf.end() - 1)->_time;
-				firstTime = std::min(firstTime, fileFirst);
-				lastTime  = std::max(lastTime,  fileLast);
+				const uint64_t fileLast = (tf.end() - 1)->_time;
+				lastTime = std::max(lastTime, fileLast);
 			}
 		}
 
@@ -258,7 +255,7 @@ public:
 		const time_t localTime = static_cast<time_t>(startGTime);
 		os << "#Paraver "
 		   << std::put_time(std::localtime(&localTime), "(%d/%m/%Y at %H:%M):")
-		   << (lastTime - firstTime) << "_ns:1("
+		   << lastTime << "_ns:1("
 		   << *std::max_element(allCores.begin(), allCores.end()) << "):1:1("
 		   << in._traceMap.size() << ":1)\n";
 
