@@ -4,11 +4,18 @@
 
 #include <iostream>
 #include <string.h>
+#include <string>
 #include <string_view>
 #include <vector>
 #include <fstream>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cerrno>
+#include <ctime>
+#include <exception>
+#include <limits>
+#include <utility>
 #include <system_error>
 #include <chrono>
 #include <atomic>
@@ -38,6 +45,9 @@ namespace profiler::detail {
 
 #if (defined(WIN32) || defined(_WIN32) || defined(__WIN32)) && !defined(__CYGWIN__)
 
+#ifndef NOMINMAX
+#define NOMINMAX  // keep windows.h from defining min and max macros
+#endif
 #include <windows.h>
 #include <processthreadsapi.h>
 #include <winbase.h>
@@ -82,9 +92,9 @@ namespace {
 	}
 
 	#ifdef _MSC_VER
-	#define FUNC_NAME __FUNCSIG__
+	#define PROFILER_FUNC_NAME __FUNCSIG__
 	#else  // MinGW
-	#define FUNC_NAME __PRETTY_FUNCTION__
+	#define PROFILER_FUNC_NAME __PRETTY_FUNCTION__
 	#endif
 }
 
@@ -94,6 +104,8 @@ namespace {
 #include <sched.h>
 #include <algorithm>
 #include <array>
+#include <initializer_list>
+#include <iterator>
 #include <numeric>
 
 #ifdef __linux__  // perf counters
@@ -155,7 +167,7 @@ namespace {
 		#endif
 	}
 
-	#define FUNC_NAME __PRETTY_FUNCTION__
+	#define PROFILER_FUNC_NAME __PRETTY_FUNCTION__
 
 }
 
@@ -404,9 +416,9 @@ namespace profiler {
 		};
 
 	public:
-		#undef max
-		static constexpr EventId maxUserEvent = std::numeric_limits<EventId>::max() / 2;
-		static constexpr EventId maxEvent = std::numeric_limits<EventId>::max();
+		// Parenthesized: immune to a max macro defined before this header.
+		static constexpr EventId maxUserEvent = (std::numeric_limits<EventId>::max)() / 2;
+		static constexpr EventId maxEvent = (std::numeric_limits<EventId>::max)();
 
 		EventId registerEventName(
 			std::string eventName,
@@ -1273,8 +1285,8 @@ namespace profiler {
    @{
 */
 
-#define TOKEN_PASTE(x, y) x##y
-#define CAT(X,Y) TOKEN_PASTE(X,Y)
+#define PROFILER_TOKEN_PASTE(x, y) x##y
+#define PROFILER_CAT(X,Y) PROFILER_TOKEN_PASTE(X,Y)
 
 /** Shared body of the *_UPDATE macros: emit VALUE on event ID; name it on first use. */
 #define PROFILER_UPDATE(ID, VALUE, ...)                                             \
@@ -1294,10 +1306,10 @@ namespace profiler {
    emitted on entry (must be != 0). The end event (value = 0) is emitted
    automatically when the scope exits. */
 #define INSTRUMENT_SCOPE(TAG, VALUE)                                                \
-	static const profiler::EventId CAT(__profiler_scope_id_,TAG) =                 \
+	static const profiler::EventId PROFILER_CAT(__profiler_scope_id_,TAG) =                 \
 		profiler::registerName(#TAG, __FILE__, __LINE__, 0, 0);                     \
-	profiler::ProfilerGuard CAT(__profiler_guard_,TAG)(                           \
-		CAT(__profiler_scope_id_,TAG), VALUE);
+	profiler::ProfilerGuard PROFILER_CAT(__profiler_guard_,TAG)(                           \
+		PROFILER_CAT(__profiler_scope_id_,TAG), VALUE);
 
 /** Emit a new value on the event opened by INSTRUMENT_SCOPE(TAG, ...).
 
@@ -1306,7 +1318,7 @@ namespace profiler {
    An optional constant string names the first value emitted; otherwise
    __FILE__:__LINE__ is used. */
 #define INSTRUMENT_SCOPE_UPDATE(TAG, VALUE, ...)                                    \
-	PROFILER_UPDATE(CAT(__profiler_scope_id_,TAG), VALUE, __VA_ARGS__)
+	PROFILER_UPDATE(PROFILER_CAT(__profiler_scope_id_,TAG), VALUE, __VA_ARGS__)
 
 /** Main macro to instrument functions.
 
@@ -1317,7 +1329,7 @@ namespace profiler {
    The optional name is read once: it must be constant. */
 #define INSTRUMENT_FUNCTION(...)                                                      \
 	static const profiler::EventId __profiler_function_id =                           \
-		profiler::registerFunction(std::string_view(__VA_ARGS__), FUNC_NAME,          \
+		profiler::registerFunction(std::string_view(__VA_ARGS__), PROFILER_FUNC_NAME,          \
 			__func__, __FILE__, __LINE__);                                            \
 	profiler::ProfilerGuard __guard(__profiler_function_id, 1);
 
@@ -1360,9 +1372,9 @@ namespace profiler {
 		              <= profiler::PerfCounter::maxGroupSize,                         \
 			"INSTRUMENT_PERF: at most 4 counters per call");                          \
 		thread_local static profiler::PerfCounter &                                   \
-			CAT(__profiler_perf_ctr_, __LINE__) =                                     \
+			PROFILER_CAT(__profiler_perf_ctr_, __LINE__) =                                     \
 				profiler::Global::getInfoThread().getOrCreatePerfCounter({__VA_ARGS__}); \
-		CAT(__profiler_perf_ctr_, __LINE__).emitAll(profiler::Global::getInfoThread().eventsBuffer);                       \
+		PROFILER_CAT(__profiler_perf_ctr_, __LINE__).emitAll(profiler::Global::getInfoThread().eventsBuffer);                       \
 	}
 #else
 #define INSTRUMENT_PERF(...)

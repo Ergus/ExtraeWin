@@ -17,7 +17,9 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <ctime>
 #include <exception>
+#include <stdexcept>
 #include <string>
 #include <iostream>
 #include <fstream>
