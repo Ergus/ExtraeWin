@@ -1002,11 +1002,12 @@ namespace profiler {
 		    cannot live in a static table; they must be read from tracefs at runtime.
 
 		    Returns the ID (always > 0) if found and readable.
-		    Throws profilerError if the id file is not readable (e.g. paranoid > 0)
-		    or if no tracing filesystem exposes this syscall name. */
+		    Throws profilerError if the syscall name is unknown, or if tracefs
+		    or the id file is not readable. */
 		static uint64_t findSyscallTracepointId(std::string_view syscallName)
 		{
 			const std::string entryName = "sys_enter_" + std::string(syscallName);
+			bool listed = false;
 
 			for (const char *base : {"/sys/kernel/tracing", "/sys/kernel/debug/tracing"}) {
 				const std::string syscallsDir = std::string(base) + "/events/syscalls";
@@ -1017,6 +1018,7 @@ namespace profiler {
 				const std::filesystem::directory_iterator it(syscallsDir, ec);
 				if (ec)
 					continue;  // directory not accessible; try next base path
+				listed = true;
 
 				if (!std::any_of(it, std::filesystem::directory_iterator{},
 					[&entryName](const auto &entry) {
@@ -1031,8 +1033,14 @@ namespace profiler {
 				throw profilerError(
 					"INSTRUMENT_PERF: syscall tracepoint 'syscall:" + std::string(syscallName)
 					+ "' exists in tracefs but its id file is not readable"
-					" (requires paranoid <= 0 or CAP_PERFMON)");
+					" (check the tracefs permissions)");
 			}
+
+			if (!listed)
+				throw profilerError(
+					"INSTRUMENT_PERF: cannot look up 'syscall:" + std::string(syscallName)
+					+ "': tracefs is not readable (/sys/kernel/tracing is root-only by default)");
+
 			throw profilerError("INSTRUMENT_PERF: unknown syscall 'syscall:" + std::string(syscallName) + "'");
 		}
 
