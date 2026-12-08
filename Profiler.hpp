@@ -52,7 +52,7 @@ namespace profiler::detail {
 #include <processthreadsapi.h>
 #include <winbase.h>
 
-namespace {
+namespace profiler::detail {
 	inline int getNumberOfCores() {
 		SYSTEM_INFO sysinfo;
 		GetSystemInfo(&sysinfo);
@@ -123,7 +123,7 @@ extern "C" int sched_getcpu(void);  // <sched.h> hides it without _GNU_SOURCE
 #include <new>
 #endif
 
-namespace {
+namespace profiler::detail {
 
 	inline int getNumberOfCores() {
 		return sysconf(_SC_NPROCESSORS_ONLN);
@@ -376,13 +376,13 @@ namespace profiler {
 
 		void emplaceEvent(EventId id, EventValue value)
 		{
-			push(id, value, detail::getNanoseconds(), static_cast<uint16_t>(getCPUId()));
+			push(id, value, detail::getNanoseconds(), static_cast<uint16_t>(detail::getCPUId()));
 		}
 
 		void emplaceMultipleEvents(const std::pair<EventId, EventValue> *events, size_t count)
 		{
 			const uint64_t t    = detail::getNanoseconds();
-			const uint16_t core = static_cast<uint16_t>(getCPUId());
+			const uint16_t core = static_cast<uint16_t>(detail::getCPUId());
 			for (size_t i = 0; i < count; ++i)
 				push(events[i].first, events[i].second, t, core);
 		}
@@ -574,8 +574,8 @@ namespace profiler {
 
 		void createROW(const std::string &traceDirectory) const
 		{
-			const std::string hostname = getHostName();
-			const int ncores = getNumberOfCores();
+			const std::string hostname = detail::getHostName();
+			const int ncores = detail::getNumberOfCores();
 			const size_t nthreads = _tcounter - 1;
 
 			// ROW File
@@ -716,7 +716,7 @@ namespace profiler {
 			const time_t localTime = static_cast<time_t>(systemTimePoint);
 
 			std::stringstream ss;
-			ss << "TRACEDIR_" << std::put_time(std::localtime(&localTime), "%Y-%m-%d_%H_%M_%S") << "_" << getPid();
+			ss << "TRACEDIR_" << std::put_time(std::localtime(&localTime), "%Y-%m-%d_%H_%M_%S") << "_" << detail::getPid();
 			return ss.str();
 		}
 
@@ -759,7 +759,7 @@ namespace profiler {
 
 		~Global()
 		{
-			killPool(); // kills the thread pool when needed.
+			detail::killPool(); // kills the thread pool when needed.
 
 			if (!InfoThread::stopped)
 				getInfoThread().stop();
