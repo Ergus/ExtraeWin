@@ -1,4 +1,4 @@
-name: Build and Test on Linux Mac and Windows
+name: Build and test
 
 on:
   push:
@@ -9,139 +9,118 @@ env:
   BUILD_TYPE: Debug
 
 jobs:
-  build:
-    name: Test on ${{ matrix.config.os }} with ${{ matrix.config.cc }}
-    runs-on: ${{ matrix.config.os }}
-    env:
-      CC: ${{ matrix.config.cc }}
-      CXX: ${{ matrix.config.cxx }}
+  linux:
+    name: Linux / ${{ matrix.arch }} / ${{ matrix.compiler }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 5
+    env:
+      CXX: ${{ matrix.cxx }}
     strategy:
       fail-fast: false
       matrix:
-        config:
-        - {os: ubuntu-24.04,     cc: "gcc",   cxx: "g++"}
-        - {os: ubuntu-24.04,     cc: "clang", cxx: "clang++"}
-        - {os: ubuntu-24.04-arm, cc: "gcc",   cxx: "g++"}
-        - {os: ubuntu-24.04-arm, cc: "clang", cxx: "clang++"}
-        - {os: windows-latest,   cc: "cl",    cxx: "cl"}
+        include:
+          - {arch: x86-64, os: ubuntu-24.04,     compiler: GCC,   cxx: g++}
+          - {arch: x86-64, os: ubuntu-24.04,     compiler: Clang, cxx: clang++}
+          - {arch: ARM64,  os: ubuntu-24.04-arm, compiler: GCC,   cxx: g++}
+          - {arch: ARM64,  os: ubuntu-24.04-arm, compiler: Clang, cxx: clang++}
 
     steps:
-      - uses: actions/checkout@v6
+      - name: Check out
+        uses: actions/checkout@v6
 
-      - name: Prints
-        shell: bash
-        run: |
-          echo ${{ matrix.config.cc }}
-          echo ${{ matrix.config.os }}
-          ${{ matrix.config.cc }} --version 2>&1 || ${{ matrix.config.cc }} 2>&1 || true
-
-      - name: Info
-        run: echo ${{ github.ref }}
-
-      - name: Configure CMake
-        run: cmake -B ${{github.workspace}}/build -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}}
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
 
       - name: Build
-        run: cmake --build ${{github.workspace}}/build --config ${{env.BUILD_TYPE}}
+        run: cmake --build build --config ${{ env.BUILD_TYPE }}
 
       - name: Allow perf counters
-        if: runner.os == 'Linux'
         run: echo 0 | sudo tee /proc/sys/kernel/perf_event_paranoid
 
       - name: Test
-        working-directory: ${{github.workspace}}/build
-        run: ctest -C ${{env.BUILD_TYPE}} --output-on-failure
+        working-directory: build
+        run: ctest -C ${{ env.BUILD_TYPE }} --output-on-failure
 
-  coverage:
-    name: Coverage on ubuntu-24.04 with gcc
+  linux-musl:
+    name: Linux / x86-64 / GCC (Alpine, musl)
     runs-on: ubuntu-24.04
-    needs: build
-    env:
-      CC: gcc
-      CXX: g++
     timeout-minutes: 5
-
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Install dependencies
-        run: sudo apt install libtbb-dev lcov
-
-      - name: Configure CMake
-        run: cmake -B ${{github.workspace}}/build -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} -DWITH_COVERAGE=ON
-
-      - name: Build
-        run: cmake --build ${{github.workspace}}/build --config ${{env.BUILD_TYPE}}
-
-      - name: Allow perf counters
-        run: echo 0 | sudo tee /proc/sys/kernel/perf_event_paranoid
-
-      - name: Test
-        working-directory: ${{github.workspace}}/build
-        run: ctest -C ${{env.BUILD_TYPE}} --output-on-failure
-
-      - name: Generate Coverage
-        run: |
-          lcov -c --directory ${{github.workspace}}/build --output-file ${{github.workspace}}/build/coverage.info
-          lcov --remove ${{github.workspace}}/build/coverage.info '/usr/*' --output-file ${{github.workspace}}/build/coverage.info
-
-      - name: Coveralls
-        uses: coverallsapp/github-action@v2
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path-to-lcov: ${{github.workspace}}/build/coverage.info
-
-  musl:
-    name: Test on Alpine Linux (musl)
-    runs-on: ubuntu-24.04
     container:
       image: alpine:latest
+      # The perf counter tests need a privileged container and tracefs.
       options: --privileged --volume /sys/kernel/tracing:/sys/kernel/tracing:ro
-    timeout-minutes: 5
 
     steps:
-      - name: Install dependencies
+      - name: Install build tools
         run: apk add --no-cache git cmake g++ make linux-headers
 
-      - uses: actions/checkout@v6
+      - name: Check out
+        uses: actions/checkout@v6
 
-      - name: Prints
-        run: g++ --version
-
-      - name: Configure CMake
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Debug
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
 
       - name: Build
-        run: cmake --build build
+        run: cmake --build build --config ${{ env.BUILD_TYPE }}
 
       - name: Allow perf counters
         run: echo 0 | tee /proc/sys/kernel/perf_event_paranoid || true
 
       - name: Test
         working-directory: build
-        run: ctest --output-on-failure
+        run: ctest -C ${{ env.BUILD_TYPE }} --output-on-failure
 
-  cygwin:
-    name: Test on Windows with Cygwin
+  windows:
+    name: Windows / ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 15
     env:
-      # Login shell with a Cygwin-only PATH that stays in the workspace.
+      # Used by Cygwin: a login shell that stays in the workspace, without the Windows PATH.
       CHERE_INVOKING: 1
       CYGWIN_NOWINPATH: 1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: MSVC
+            toolchain: msvc
+            shell: pwsh
+
+          - name: Cygwin / GCC
+            toolchain: cygwin
+            shell: C:\cygwin\bin\bash.exe --login -eo pipefail -o igncr '{0}'
+
+          # Native Windows toolchain (MinGW-w64).
+          - name: MSYS2 UCRT64 / GCC
+            toolchain: msys2
+            shell: msys2 {0}
+            msystem: UCRT64
+            packages: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+            cmake_args: -G Ninja
+
+          # Cygwin-based toolchain.
+          - name: MSYS2 MSYS / GCC
+            toolchain: msys2
+            shell: msys2 {0}
+            msystem: MSYS
+            packages: gcc cmake ninja
+            cmake_args: -G Ninja
     defaults:
       run:
-        shell: C:\cygwin\bin\bash.exe --login -eo pipefail -o igncr '{0}'
+        shell: ${{ matrix.shell }}
 
     steps:
       - name: Keep LF line endings
+        if: matrix.toolchain != 'msvc'
         shell: pwsh
         run: git config --global core.autocrlf input
 
-      - uses: actions/checkout@v6
+      - name: Check out
+        uses: actions/checkout@v6
 
-      - uses: cygwin/cygwin-install-action@v7
+      - name: Install Cygwin
+        if: matrix.toolchain == 'cygwin'
+        uses: cygwin/cygwin-install-action@v7
         with:
           install-dir: 'C:\cygwin'
           packages: |
@@ -149,56 +128,59 @@ jobs:
             cmake
             make
 
-      - name: Prints
-        run: g++ --version
+      - name: Install MSYS2
+        if: matrix.toolchain == 'msys2'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          install: ${{ matrix.packages }}
 
-      - name: Configure CMake
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Debug
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} ${{ matrix.cmake_args }}
 
       - name: Build
-        run: cmake --build build
+        run: cmake --build build --config ${{ env.BUILD_TYPE }}
 
       - name: Test
         working-directory: build
-        run: ctest --output-on-failure
+        run: ctest -C ${{ env.BUILD_TYPE }} --output-on-failure
 
-  msys2:
-    name: Test on Windows with MSYS2 ${{ matrix.config.msystem }}
-    runs-on: windows-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        config:
-        # UCRT64: native Windows toolchain (MinGW-w64). MSYS: Cygwin-based.
-        - {msystem: UCRT64, packages: "mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja"}
-        - {msystem: MSYS,   packages: "gcc cmake ninja"}
-    defaults:
-      run:
-        shell: msys2 {0}
+  coverage:
+    name: Coverage / Linux x86-64 / GCC
+    needs: [linux, linux-musl, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      CXX: g++
 
     steps:
-      - name: Keep LF line endings
-        shell: pwsh
-        run: git config --global core.autocrlf input
+      - name: Check out
+        uses: actions/checkout@v6
 
-      - uses: actions/checkout@v6
+      - name: Install TBB and lcov
+        run: sudo apt install libtbb-dev lcov
 
-      - uses: msys2/setup-msys2@v2
-        with:
-          msystem: ${{ matrix.config.msystem }}
-          update: true
-          install: ${{ matrix.config.packages }}
-
-      - name: Prints
-        run: g++ --version
-
-      - name: Configure CMake
-        run: cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Debug
+      - name: Configure with coverage
+        run: cmake -B build -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} -DWITH_COVERAGE=ON
 
       - name: Build
-        run: cmake --build build
+        run: cmake --build build --config ${{ env.BUILD_TYPE }}
+
+      - name: Allow perf counters
+        run: echo 0 | sudo tee /proc/sys/kernel/perf_event_paranoid
 
       - name: Test
         working-directory: build
-        run: ctest --output-on-failure
+        run: ctest -C ${{ env.BUILD_TYPE }} --output-on-failure
+
+      - name: Collect coverage
+        run: |
+          lcov -c --directory build --output-file build/coverage.info
+          lcov --remove build/coverage.info '/usr/*' --output-file build/coverage.info
+
+      - name: Upload to Coveralls
+        uses: coverallsapp/github-action@v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path-to-lcov: build/coverage.info
