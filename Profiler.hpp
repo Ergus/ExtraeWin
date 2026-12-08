@@ -944,14 +944,13 @@ namespace profiler {
 		    groupFd >= 0: open as group member. */
 		static int openPerfEvent(uint32_t type, uint64_t config, bool excludeKernel, int groupFd) noexcept
 		{
-			perf_event_attr attr{
-				.type           = type,
-				.size           = sizeof(perf_event_attr),
-				.config         = config,
-				.read_format    = (groupFd < 0) ? static_cast<uint64_t>(PERF_FORMAT_GROUP) : 0ULL,
-				.exclude_kernel = excludeKernel ? 1u : 0u,
-				.exclude_hv     = excludeKernel ? 1u : 0u,
-			};
+			perf_event_attr attr{};
+			attr.type           = type;
+			attr.size           = sizeof(perf_event_attr);
+			attr.config         = config;
+			attr.read_format    = (groupFd < 0) ? static_cast<uint64_t>(PERF_FORMAT_GROUP) : 0ULL;
+			attr.exclude_kernel = excludeKernel ? 1u : 0u;
+			attr.exclude_hv     = excludeKernel ? 1u : 0u;
 			return static_cast<int>(syscall(SYS_perf_event_open, &attr, 0, -1, groupFd, 0));
 		}
 
