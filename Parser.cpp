@@ -22,7 +22,6 @@
 #include <iostream>
 #include <fstream>
 #include <set>
-#include <cassert>
 #include <iomanip>
 #include <algorithm>
 #include <filesystem>
@@ -213,8 +212,6 @@ class ParsedTraces {
 public:
 	explicit ParsedTraces(const std::filesystem::path &dirPath)
 	{
-		std::filesystem::directory_entry entry(dirPath);
-
 		if (!std::filesystem::exists(dirPath))
 			throw std::runtime_error("Path: " + dirPath.string() + " does not exist");
 

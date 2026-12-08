@@ -52,10 +52,8 @@ namespace {
 	//! Return the cpuID starting by 1
 	inline unsigned int getCPUId()
 	{
+		// Number within the processor group: it repeats beyond 64 processors.
 		return GetCurrentProcessorNumber() + 1;
-		// PROCESSOR_NUMBER procNumber;
-		// GetCurrentProcessorNumberEx(&procNumber);
-		// return procNumber.Group * 64 + procNumber.Number + 1;
 	}
 
 	inline std::string getHostName()
@@ -394,18 +392,6 @@ namespace profiler {
 			std::string fileName;
 			size_t line;
 
-			// Needed to compare entries
-			bool operator==(const nameInfo &other) const
-			{
-				return name == other.name
-					&& fileName == other.fileName
-					&& line == other.line;
-			}
-			bool operator!=(const nameInfo &other) const
-			{
-				return !(*this == other);
-			}
-
 			operator std::string() const
 			{
 				return name + " ("+ fileName + ":" + std::to_string(line) + ")";
@@ -572,8 +558,6 @@ namespace profiler {
 
 		uint32_t _tcounter = 1;                  /**< tid counter always > 0 */
 
-		friend EventId registerName(const std::string &name, EventId value);
-
 	public:
 
 		void createROW(const std::string &traceDirectory) const
@@ -678,8 +662,6 @@ namespace profiler {
 		const uint64_t _tid;
 	public:
 		Buffer &eventsBuffer;
-
-		const uint32_t _id;
 
 		/** Thread local Info initialization.
 
@@ -1260,7 +1242,6 @@ namespace profiler {
 	inline InfoThread::InfoThread()
 		: _tid(std::hash<std::thread::id>()(std::this_thread::get_id()))
 		, eventsBuffer(infoGlobal._buffersSet.getThreadBuffer(_tid))
-		, _id(eventsBuffer._header._id)
 	{
 		PROFILER_ASSERT(_tid == eventsBuffer._header._tid);
 		eventsBuffer.emplaceEvent(infoGlobal.threadEventID, 1);

@@ -25,7 +25,6 @@
 #include <iostream>
 #include <random>
 #include <cstdlib>
-#include <cstring>
 
 #undef NDEBUG  // the tests check with assert
 #include <cassert>
