@@ -515,7 +515,7 @@ namespace profiler {
 			std::ofstream pcffile(traceDirectory + "/Trace.pcf", std::ios::out);
 
 			// Register all Events types names.
-			for (auto it : _namesEventMap)
+			for (const auto &it : _namesEventMap)
 			{
 				const nameEntry &eventEntry = it.second;
 
@@ -527,7 +527,7 @@ namespace profiler {
 				if (!eventEntry._namesValuesMap.empty())
 				{
 					pcffile << "VALUES" << std::endl;
-					for (auto itValues : eventEntry._namesValuesMap)
+					for (const auto &itValues : eventEntry._namesValuesMap)
 						pcffile << itValues.first << " "
 						        << eventEntry.name << ":" << itValues.second.name << std::endl;
 				}
@@ -1215,7 +1215,7 @@ namespace profiler {
 		// don't need the exclusive access.
 		{
 			std::shared_lock sharedlock(_mapMutex);
-			if (auto it = _eventsMap.lower_bound(tid); it != _eventsMap.end() && it->first == tid)
+			if (auto it = _eventsMap.find(tid); it != _eventsMap.end())
 				return it->second;
 		}
 
