@@ -150,6 +150,16 @@ INSTRUMENT_SCOPE_UPDATE(work, 2, "phase_a");
 INSTRUMENT_SCOPE_UPDATE(work, 3, "phase_b");
 ```
 
+### `INSTRUMENT_EVENT(name, value)`
+
+Emits `value` on the event called `name`, once, where the macro is placed.
+Nothing is emitted when the scope ends. The same `name` anywhere in the
+program is the same event.
+
+```cpp
+INSTRUMENT_EVENT("queue_length", queue.size());
+```
+
 ### `INSTRUMENT_PERF(name)` *(Linux only)*
 
 Reads a Linux hardware or software performance counter and emits its value as
