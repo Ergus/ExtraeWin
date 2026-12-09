@@ -436,10 +436,7 @@ namespace profiler {
 			EventId event = EventId()
 		) {
 			if (eventName.empty())
-			{
-				std::filesystem::path p(fileName);
-				eventName = p.filename().string()+":"+std::to_string(line);
-			}
+				eventName = defaultName(fileName, line);
 
 			// Fast path: name already registered — shared lock suffices.
 			{
@@ -490,10 +487,7 @@ namespace profiler {
 			const std::string &fileName, size_t line, EventId event, EventId value
 		) {
 			if (valueName.empty())
-			{
-				std::filesystem::path p(fileName);
-				valueName = p.filename().string()+":"+std::to_string(line);
-			}
+				valueName = defaultName(fileName, line);
 
 			std::lock_guard<std::shared_mutex> lk(_namesMutex);
 			auto itEvent = _namesEventMap.find(event);
@@ -560,6 +554,12 @@ namespace profiler {
 		}
 
 	private:
+		/** Name used when none is given: "<file name>:<line>". */
+		static std::string defaultName(const std::string &fileName, size_t line)
+		{
+			return std::filesystem::path(fileName).filename().string() + ":" + std::to_string(line);
+		}
+
 		mutable std::shared_mutex _namesMutex;                    /**< mutex needed to write in the global file */
 		EventId _counter = maxUserEvent;                          /**< counter for automatic function registration */
 		std::map<EventId, nameEntry> _namesEventMap;              /**< map with the events names */
