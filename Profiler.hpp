@@ -541,20 +541,20 @@ namespace profiler {
 			{
 				const nameEntry &eventEntry = it.second;
 
-				pcffile << "# " << eventEntry.fileName << ":" <<  eventEntry.line << std::endl;
-				pcffile << "EVENT_TYPE" << std::endl;
-				pcffile << "0 " << it.first << " " << eventEntry.name << std::endl;
+				pcffile << "# " << eventEntry.fileName << ":" <<  eventEntry.line << '\n';
+				pcffile << "EVENT_TYPE" << '\n';
+				pcffile << "0 " << it.first << " " << eventEntry.name << '\n';
 
 				// Create a "VALUES" sections if some value is registered for this event
 				if (!eventEntry._namesValuesMap.empty())
 				{
-					pcffile << "VALUES" << std::endl;
+					pcffile << "VALUES" << '\n';
 					for (const auto &itValues : eventEntry._namesValuesMap)
 						pcffile << itValues.first << " "
-						        << eventEntry.name << ":" << itValues.second.name << std::endl;
+						        << eventEntry.name << ":" << itValues.second.name << '\n';
 				}
 
-				pcffile << std::endl;
+				pcffile << '\n';
 
 			}
 			pcffile.close();
@@ -591,16 +591,16 @@ namespace profiler {
 			// ROW File
 			std::ofstream rowfile(traceDirectory + "/Trace.row", std::ios::out);
 
-			rowfile << "LEVEL CPU SIZE " << ncores << std::endl;
+			rowfile << "LEVEL CPU SIZE " << ncores << '\n';
 			for (int i = 1; i <= ncores; ++i)
-				rowfile << i << "." << hostname << std::endl;
+				rowfile << i << "." << hostname << '\n';
 
-			rowfile << "\nLEVEL NODE SIZE 1" << std::endl;
-			rowfile << hostname << std::endl;
+			rowfile << "\nLEVEL NODE SIZE 1" << '\n';
+			rowfile << hostname << '\n';
 
-			rowfile << "\nLEVEL THREAD SIZE " << nthreads << std::endl;
+			rowfile << "\nLEVEL THREAD SIZE " << nthreads << '\n';
 			for (size_t i = 1; i <= nthreads; ++i)
-				rowfile << "THREAD 1.1." << i << std::endl;
+				rowfile << "THREAD 1.1." << i << '\n';
 			rowfile.close();
 		}
 
