@@ -19,8 +19,6 @@
 #include <string>
 #include <fstream>
 #include <filesystem>
-#include <functional>
-#include <map>
 #include <vector>
 #include <iostream>
 #include <random>
@@ -28,6 +26,8 @@
 
 #undef NDEBUG  // the tests check with assert
 #include <cassert>
+
+#include "test_framework.hpp"
 
 // ============================================================
 // Binary format — must match the structs in Parser.cpp exactly
@@ -115,28 +115,7 @@ struct TempDir {
 	}
 };
 
-// ============================================================
-// Auto-registration infrastructure
-// ============================================================
-
 static std::string gParserPath;
-
-inline std::map<std::string, std::function<void()>> &getTestRegistry()
-{
-	static std::map<std::string, std::function<void()>> registry;
-	return registry;
-}
-
-struct TestRegistrar {
-	TestRegistrar(const std::string &name, std::function<void()> fn) {
-		getTestRegistry().emplace(name, fn);
-	}
-};
-
-#define DEFINE_TEST(name)                                   \
-	static void name();                                     \
-	static TestRegistrar registrar_##name(#name, name);    \
-	static void name()
 
 // ============================================================
 // Tests
@@ -331,22 +310,6 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	const std::string testName = argv[1];
 	gParserPath = argv[2];
-
-	std::map<std::string, std::function<void()>> &registry = getTestRegistry();
-	const std::map<std::string, std::function<void()>>::iterator it = registry.find(testName);
-	if (it == registry.end()) {
-		std::cerr << "Unknown test: " << testName << "\n";
-		return 1;
-	}
-
-	try {
-		it->second();
-		std::cout << "PASS: " << testName << "\n";
-		return 0;
-	} catch (const std::exception &e) {
-		std::cerr << "FAILED: " << e.what() << "\n";
-		return 1;
-	}
+	return runTest(argv[1]);
 }

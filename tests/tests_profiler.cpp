@@ -16,37 +16,15 @@
  */
 
 #include "Profiler.hpp"
+#include "test_framework.hpp"
 #include <vector>
 #include <numeric>
 #include <algorithm>
 #include <thread>
 #include <execution>
 #include <iostream>
-#include <map>
-#include <functional>
 #include <string>
 #include <filesystem>
-
-
-// ============================================================
-// Auto-registration infrastructure
-// ============================================================
-
-inline std::map<std::string, std::function<void()>> & getTestRegistry() {
-	static std::map<std::string, std::function<void()>> registry;
-	return registry;
-}
-
-struct TestRegistrar {
-	TestRegistrar(const std::string & name, std::function<void()> fn) {
-		getTestRegistry().emplace(name, fn);
-	}
-};
-
-#define DEFINE_TEST(name)                                   \
-	static void name();                                     \
-	static TestRegistrar registrar_##name(#name, name);    \
-	static void name()
 
 // ============================================================
 // Tests
@@ -504,10 +482,8 @@ DEFINE_TEST(test_perf_incompatible_group) {
 // ============================================================
 
 int main(int argc, char* argv[]) {
-	const auto & tests = getTestRegistry();
-
 	if (argc == 2 && std::string(argv[1]) == "--list") {
-		for (const auto& [name, _] : tests)
+		for (const auto& [name, _] : getTestRegistry())
 			std::cout << name << "\n";
 		return 0;
 	}
@@ -517,17 +493,5 @@ int main(int argc, char* argv[]) {
 		return 1;
 	}
 
-	const auto it = tests.find(argv[1]);
-	if (it == tests.end()) {
-		std::cerr << "Unknown test: " << argv[1] << "\n";
-		return 1;
-	}
-
-	try {
-		it->second();
-		return 0;
-	} catch (const std::exception& e) {
-		std::cerr << "FAILED: " << e.what() << "\n";
-		return 1;
-	}
+	return runTest(argv[1]);
 }
