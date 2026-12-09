@@ -136,7 +136,6 @@ namespace profiler::detail {
 #include <array>
 #include <initializer_list>
 #include <iterator>
-#include <numeric>
 
 #ifdef __linux__  // perf counters
 #include <linux/perf_event.h>
@@ -1124,18 +1123,9 @@ namespace profiler {
 				{
 					const int err = errno;
 					closeAll();
-					const auto makeGroupDesc = [&names]() {
-						return std::accumulate(
-							names.begin(), names.end(),
-							std::string("["),
-							[](std::string acc, const std::string &n) {
-								if (acc.size() > 1) acc += ", ";
-								return acc + "'" + n + "'";
-							}) + ']';
-					};
 					throw profilerError(
 						"INSTRUMENT_PERF: failed to open counter '" + names[i]
-						+ "' in group " + makeGroupDesc() + ": "
+						+ "' in group " + formatGroup(names) + ": "
 						+ strerror(err) + groupOpenHint(err));
 				}
 
@@ -1152,6 +1142,17 @@ namespace profiler {
 
 		PerfCounter(const PerfCounter &) = delete;
 		PerfCounter & operator=(const PerfCounter &) = delete;
+
+		/** Formats counter names as "['a', 'b']" for error messages. */
+		static std::string formatGroup(const std::vector<std::string> &names)
+		{
+			std::string s = "[";
+			for (size_t i = 0; i < names.size(); ++i) {
+				if (i > 0) s += ", ";
+				s += "'" + names[i] + "'";
+			}
+			return s + "]";
+		}
 
 		/** Read all N counters in one syscall; returns absolute values since reset.
 		    Only valid entries [0.._n) are meaningful. */
@@ -1193,15 +1194,6 @@ namespace profiler {
 		// but is not identical to it.  Two independent groups that count the same
 		// event produce independent FDs with different reset points, making their
 		// values incomparable in the trace.
-		const auto formatGroup = [](const std::vector<std::string> &v) {
-			std::string s = "[";
-			for (size_t i = 0; i < v.size(); ++i) {
-				if (i > 0) s += ", ";
-				s += "'" + v[i] + "'";
-			}
-			return s + "]";
-		};
-
 		for (const auto &[existingKey, ignored] : _perfCounters)
 		{
 			std::vector<std::string> overlap;
@@ -1211,12 +1203,12 @@ namespace profiler {
 				std::back_inserter(overlap));
 			if (!overlap.empty())
 				throw profilerError(
-					"INSTRUMENT_PERF: counter group " + formatGroup(key)
-					+ " overlaps with existing group " + formatGroup(existingKey)
-					+ " on counter(s) " + formatGroup(overlap)
+					"INSTRUMENT_PERF: counter group " + PerfCounter::formatGroup(key)
+					+ " overlaps with existing group " + PerfCounter::formatGroup(existingKey)
+					+ " on counter(s) " + PerfCounter::formatGroup(overlap)
 					+ "; each counter name must belong to at most one group per thread"
 					" — use the identical counter combination at every call site"
-					" that includes " + formatGroup(overlap));
+					" that includes " + PerfCounter::formatGroup(overlap));
 		}
 
 		auto [newIt, ok] = _perfCounters.emplace(key, std::make_unique<PerfCounter>(key));
