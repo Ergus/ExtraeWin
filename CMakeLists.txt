@@ -19,7 +19,9 @@ endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     option(WITH_COVERAGE "Enable gcov coverage instrumentation" OFF)
     if(WITH_COVERAGE)
-        add_compile_options(--coverage)
+        # Atomic counters: the tests are multithreaded, and racing updates
+        # give gcov inconsistent counts that lcov rejects.
+        add_compile_options(--coverage -fprofile-update=atomic)
         set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} --coverage")
     endif()
 endif()
