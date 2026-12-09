@@ -241,7 +241,7 @@ DEFINE_TEST(test_perf_software_counters) {
 }
 
 // INSTRUMENT_PERF: page-faults and minor-faults around a large allocation
-DEFINE_TEST(test_perf_cache_counters) {
+DEFINE_TEST(test_perf_fault_counters) {
 	INSTRUMENT_FUNCTION();
 	INSTRUMENT_PERF("page-faults");
 	INSTRUMENT_PERF("minor-faults");
@@ -257,7 +257,7 @@ DEFINE_TEST(test_perf_cache_counters) {
 
 // INSTRUMENT_PERF: task-clock and context-switches around a compute loop.
 // context-switches needs perf_event_paranoid <= 1; skipped gracefully otherwise.
-DEFINE_TEST(test_perf_branch_counters) {
+DEFINE_TEST(test_perf_context_switches) {
 	INSTRUMENT_FUNCTION();
 	std::vector<size_t> v(10000);
 	std::iota(v.begin(), v.end(), 0);
@@ -275,7 +275,7 @@ DEFINE_TEST(test_perf_branch_counters) {
 }
 
 // INSTRUMENT_PERF: task-clock counter in a scoped loop
-DEFINE_TEST(test_perf_bus_cycles) {
+DEFINE_TEST(test_perf_scoped_loop) {
 	INSTRUMENT_FUNCTION();
 	std::vector<size_t> v(1000);
 	std::iota(v.begin(), v.end(), 0);
@@ -433,8 +433,8 @@ DEFINE_TEST(test_perf_hardware_multi) {
 	}
 }
 
-// INSTRUMENT_PERF: identical counter combination at two call sites — must reuse
-// the same group FD without error.
+// INSTRUMENT_PERF: the same counters in another order are the same group.
+// Treated as two groups, the second call would throw for overlapping.
 DEFINE_TEST(test_perf_identical_groups) {
 	INSTRUMENT_FUNCTION();
 	INSTRUMENT_PERF("task-clock", "page-faults");
@@ -442,7 +442,7 @@ DEFINE_TEST(test_perf_identical_groups) {
 	std::iota(v.begin(), v.end(), 0);
 	size_t sum = std::accumulate(v.begin(), v.end(), size_t{0});
 	(void)sum;
-	INSTRUMENT_PERF("task-clock", "page-faults");
+	INSTRUMENT_PERF("page-faults", "task-clock");
 }
 
 // INSTRUMENT_PERF: two groups sharing a counter name — must throw profilerError
@@ -463,18 +463,21 @@ DEFINE_TEST(test_perf_overlapping_groups) {
 	throw std::runtime_error("Expected profilerError for overlapping counter groups");
 }
 
-// INSTRUMENT_PERF: incompatible counter types in a group (hardware + software)
-// must throw profilerError on systems where perf is available (EINVAL from the
-// kernel).  On locked-down systems (EACCES/EPERM) the counter is silently
-// invalid — perf is simply not available, which is also acceptable.
+// INSTRUMENT_PERF: counters of different kinds in one group (hardware +
+// software) must throw profilerError.  The profiler rejects the mix before
+// opening anything, so this does not depend on the system permissions.
+// On non-Linux INSTRUMENT_PERF is a no-op so there is nothing to test.
 DEFINE_TEST(test_perf_incompatible_group) {
 	INSTRUMENT_FUNCTION();
+#ifndef __linux__
+	return;
+#endif
 	try {
 		INSTRUMENT_PERF("cpu-cycles", "task-clock");
 	} catch (const profiler::profilerError &) {
 		return;
 	}
-	// Counter silently invalid: perf not permitted on this system.
+	throw std::runtime_error("Expected profilerError for incompatible counter group");
 }
 
 // ============================================================
