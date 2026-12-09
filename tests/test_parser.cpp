@@ -284,6 +284,32 @@ DEFINE_TEST(test_output_not_writable)
 	assert(runParser(gParserPath, tmp.path) != 0);
 }
 
+/** A file with fewer events than its header claims must cause the parser to fail. */
+DEFINE_TEST(test_truncated_file_rejected)
+{
+	TempDir tmp;
+
+	const std::vector<EventEntry> events = {{100, 1, 0, 1}, {200, 1, 0, 2}, {300, 1, 0, 0}};
+	const std::filesystem::path file = tmp.path / "thread_1.bin";
+	writeTraceFile(file, 1, 1001, 1000000000ULL, events);
+	std::filesystem::resize_file(file, std::filesystem::file_size(file) - sizeof(EventEntry));
+
+	assert(runParser(gParserPath, tmp.path) != 0);
+}
+
+/** A missing path, a file in place of the directory, or no argument must fail. */
+DEFINE_TEST(test_bad_arguments)
+{
+	TempDir tmp;
+
+	assert(runParser(gParserPath, tmp.path / "missing") != 0);
+
+	std::ofstream(tmp.path / "file") << "x";
+	assert(runParser(gParserPath, tmp.path / "file") != 0);
+
+	assert(runParser(gParserPath, "") != 0);
+}
+
 /** Non-monotonic timestamps in a trace file must cause the parser to fail. */
 DEFINE_TEST(test_non_monotonic_rejected)
 {
