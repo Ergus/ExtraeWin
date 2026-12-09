@@ -285,6 +285,19 @@ core, 48-bit value.
 The first overflow of each field prints a warning to `stderr`; later ones
 are silent.
 
+Running the tests
+-----------------
+
+Build, then run `ctest` in the build directory.
+
+On Linux the performance counter tests open real counters. They need
+`/proc/sys/kernel/perf_event_paranoid <= 1` (or `CAP_PERFMON`) and fail with
+"Permission denied" otherwise. To allow it until the next reboot:
+
+```
+sudo sysctl kernel.perf_event_paranoid=1
+```
+
 Trace example
 -------------
 
