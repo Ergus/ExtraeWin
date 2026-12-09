@@ -937,7 +937,7 @@ namespace profiler {
 	    ::read(leader_fd) returns all N values atomically.
 
 	    The group is reset to zero at construction via
-	    PERF_EVENT_IOC_RESET, so readAll() returns absolute values since
+	    PERF_EVENT_IOC_RESET, so emitAll() emits absolute values since
 	    that reset — no baseline tracking is needed.
 
 	    Opened with pid=0, cpu=-1: each event follows the calling thread
@@ -1154,28 +1154,19 @@ namespace profiler {
 			return s + "]";
 		}
 
-		/** Read all N counters in one syscall; returns absolute values since reset.
-		    Only valid entries [0.._n) are meaningful. */
-		std::array<EventValue, maxGroupSize> readAll() const noexcept
+		/** Read all N counters in one syscall and emit their absolute values
+		    since reset.  A failed read emits zeros. */
+		void emitAll(Buffer &buf) const
 		{
-			std::array<EventValue, maxGroupSize> values {};
-			std::array<uint64_t, 1 + maxGroupSize> buffer;
-			const size_t expected = (1 + _n) * sizeof(uint64_t);
-			if (::read(_fd, buffer.data(), expected) != static_cast<ssize_t>(expected))
-				return values;
-
 			// buffer[0] == nr; counter values at [1.._n]
-			for (size_t i = 0; i < _n; ++i)
-				values[i] = buffer[i + 1];
-			return values;
-		}
+			std::array<uint64_t, 1 + maxGroupSize> buffer;
+			const size_t size = (1 + _n) * sizeof(uint64_t);
+			if (::read(_fd, buffer.data(), size) != static_cast<ssize_t>(size))
+				buffer.fill(0);
 
-		void emitAll(Buffer &buf)
-		{
-			const std::array<EventValue, maxGroupSize> values = readAll();
 			std::array<std::pair<EventId, EventValue>, maxGroupSize> events;
 			for (size_t i = 0; i < _n; ++i)
-				events[i] = {_ids[i], values[i]};
+				events[i] = {_ids[i], buffer[i + 1]};
 			buf.emplaceMultipleEvents(events.data(), _n);
 		}
 	};
