@@ -99,9 +99,15 @@ event when the enclosing scope exits (RAII). If `name` is omitted the compiler
 provided function signature is used (`__PRETTY_FUNCTION__` on GCC/Clang,
 `__FUNCSIG__` on MSVC).
 
+Use it once per scope.
+
 ```cpp
 void myFunction() {
     INSTRUMENT_FUNCTION();          // uses compiler signature
+    ...
+}
+
+void otherFunction() {
     INSTRUMENT_FUNCTION("myFunc");  // custom name
     ...
 }
@@ -160,26 +166,38 @@ program is the same event.
 INSTRUMENT_EVENT("queue_length", queue.size());
 ```
 
-### `INSTRUMENT_PERF(name)` *(Linux only)*
+### `INSTRUMENT_PERF(name[, name...])` *(Linux only)*
 
-Reads a Linux hardware or software performance counter and emits its value as
-a profiler event. `name` must match one of the counter names listed below
-(same names as shown by `perf list`).
+Reads one to four Linux performance counters and emits each value as a
+profiler event. A `name` is one of the counters listed below (same names as
+shown by `perf list`) or `syscall:<name>`, which counts the calls to that
+system call.
 
-A `thread_local` counter object is created once per call site per thread. The
-first emission on each thread records a baseline and emits value 0; all
-subsequent emissions report the **delta** since that baseline. This makes it
-easy to measure the counter activity between two points in the code.
+The counters of one call form a group: they are read together and their
+events carry the same timestamp. All counters of a group must be of the same
+kind (hardware, software or syscall).
+
+Each thread opens a group the first time it uses it, starting at zero. Every
+emission reports the **total** for that thread since then, so the activity
+between two points is the difference between their two values.
 
 ```cpp
-INSTRUMENT_PERF("cpu-cycles");
+INSTRUMENT_PERF("cpu-cycles", "instructions");
 doWork();
-INSTRUMENT_PERF("cpu-cycles");  // emits cycles consumed by doWork()
+INSTRUMENT_PERF("cpu-cycles", "instructions");  // totals after doWork()
 ```
 
-If `name` is not in the supported list, or `perf_event_open` fails (e.g. due
-to system permission settings or a missing hardware PMU), a `profilerError`
-exception is thrown the first time the call runs. The run stops there unless
+Within a thread, calls with the same set of names share one group. A counter
+can belong to only one group per thread: use the same combination of names
+wherever a counter appears.
+
+`syscall:<name>` counters need a readable tracefs (`/sys/kernel/tracing`,
+root-only by default) and `/proc/sys/kernel/perf_event_paranoid <= 1` or
+`CAP_PERFMON`.
+
+If a name is not supported, the group is not valid, or `perf_event_open`
+fails (e.g. due to system permission settings or a missing hardware PMU), a
+`profilerError` exception is thrown the first time the call runs. The run stops there unless
 the caller catches it; a caught failure is retried, and throws again, on
 every later call.
 
@@ -216,8 +234,24 @@ are opened including kernel activity and require
 
 All counters are opened with `pid=0, cpu=-1`: the kernel attaches each event
 to the calling thread and transparently saves/restores the hardware counter on
-context switches and CPU migrations, so deltas always reflect only this
+context switches and CPU migrations, so values always reflect only this
 thread's activity regardless of which core it runs on.
+
+### `profiler::mutex`
+
+A replacement for `std::mutex` (`lock`, `unlock`, `try_lock`) that records
+lock contention. The `mutex` event takes the value 1 (`Waiting`) while a
+thread waits for the lock, the id of the mutex (2 and up, labelled
+`mutex_<id>`) while the thread holds it, and 0 on unlock.
+
+```cpp
+profiler::mutex m;
+std::lock_guard<profiler::mutex> lock(m);
+```
+
+At most 65534 mutexes can be created per run. `std::condition_variable` does
+not accept it; use `std::condition_variable_any`. With the profiler disabled
+it is an alias of `std::mutex`.
 
 
 Event ID ranges
@@ -226,12 +260,17 @@ Event ID ranges
 Event IDs are stored as `uint16_t` (range 1–65535). Value 0 always means
 *end of event* and must not be used as a user value.
 
-- **1–32767**: reserved for auto-registered events (functions, scopes, perf
-  counters). IDs are assigned in reverse order starting from 32767.
-- **32768–65535**: reserved for internal profiler events.
-  Currently assigned:
+- **1–32767**: never assigned automatically. They are available to code that
+  registers an event with an explicit id; the macros do not use them.
+- **32768–65535**: assigned automatically, in increasing order:
   * 32768 — `ThreadRunning` (thread start/stop)
   * 32769 — `mutex` (instrumented mutex contention)
+  * on Linux, the next 16 ids — the named performance counters
+  * then one id per event name, in order of first use (functions, scopes,
+    `INSTRUMENT_EVENT` names, `syscall:` counters)
+
+The names and ids of a run are listed in its `Trace.pcf`. A run can register
+32768 automatic ids; the next registration throws a `profilerError`.
 
 
 Event record limits

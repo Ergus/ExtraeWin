@@ -237,14 +237,14 @@ namespace profiler {
 	/** Buffer class to store the events.
 
 		This class will always have a file associated to it to flush all the
-		data when needed.  There will be 1 Buffer/Core in order to make the
+		data when needed.  There will be 1 Buffer/thread in order to make the
 		tracing events registration completely lock free. */
 	class Buffer {
 
 		/** Header struct
 
 			This is the struct that will be written in the header of the
-			file. This is update don every flush and keeps information needed in
+			file. This is updated on every flush and keeps information needed in
 			the head of the file to read it latter. */
 		struct TraceHeader {
 			const uint32_t _id;   // Can be ThreadID
@@ -258,13 +258,10 @@ namespace profiler {
 
 		};
 
-		//! Event struct that will be reported (and saved into the traces files in binary format)
-		/** I reserve all the negative values for internal events. And positive
-			values for user/application events.
-			Every starting event needs and end event. But I cannot ensure that they
-			will be in the same cpu (due to thread migration), but they will in the
-			same thread. So, I also save the threadId with every event in order to
-			make a right reconstruction latter.
+		//! Event record, saved raw into the trace file.
+		/** A non-zero value starts an event and 0 ends it.  Both come from the
+			same thread, but maybe from different CPUs (thread migration), so
+			every record stores its CPU.  The thread is given by the file.
 
 			16 bytes, no padding. One declared type so MSVC packs the bit-fields. */
 		struct EventEntry {
@@ -513,7 +510,7 @@ namespace profiler {
 				return value;
 
 			const std::string message
-				= "Cannot cannot register event value: '" + valueName
+				= "Cannot register event value: '" + valueName
 				+ "' with id: " + std::to_string(event) + ":" + std::to_string(value)
 				+ " it is already taken by '" + it_pair.first->second.name + "'";
 			throw profilerError(message);
@@ -564,7 +561,7 @@ namespace profiler {
 			return std::filesystem::path(fileName).filename().string() + ":" + std::to_string(line);
 		}
 
-		mutable std::shared_mutex _namesMutex;                    /**< mutex needed to write in the global file */
+		mutable std::shared_mutex _namesMutex;                    /**< protects the two maps below */
 		EventId _counter = maxUserEvent;                          /**< counter for automatic function registration */
 		std::map<EventId, nameEntry> _namesEventMap;              /**< map with the events names */
 		std::map<std::string, EventId, std::less<>> _nameToEventId; /**< reverse map: name → event ID; std::less<> enables heterogeneous lookup with std::string_view */
@@ -579,7 +576,7 @@ namespace profiler {
 	   Owned by Global, which flushes every buffer at exit. */
 	class BufferSet {
 		std::shared_mutex _mapMutex;             /**< mutex needed to access the _eventsMap */
-		std::map<size_t, Buffer> _eventsMap;     /**< This map contains the relation tid->id */
+		std::map<size_t, Buffer> _eventsMap;     /**< tid -> Buffer */
 
 		uint32_t _tcounter = 1;                  /**< tid counter always > 0 */
 
@@ -692,8 +689,7 @@ namespace profiler {
 			The class is actually constructed the first time the thread local
 			variables is accesses. But the buffer is not destroyed on thread
 			finalization because the same threadID may be reused in the future.
-			This emits an event of type 2 and value tid (which is always bigger
-			than zero). */
+			This emits the thread start event. */
 		InfoThread();
 
 		~InfoThread();
@@ -718,9 +714,8 @@ namespace profiler {
 
 	/** Info container with global variables.
 
-		This gives access to the thread and global static variables. And only
-		holds one pointer to the BufferSet object to avoid its premature
-		deletion. */
+		This gives access to the thread and global static variables.  It owns
+		the buffers and the names, and writes the trace files at exit. */
 	class Global {
 		/** Static utility function to build the trace directory */
 		static std::string getTraceDirectory(uint64_t systemTimePoint)
@@ -1275,7 +1270,7 @@ namespace profiler {
 
 
 /** \defgroup public interface
-	\brief This is the simpler linker list and its functions
+	\brief The instrumentation macros
 
 	Here starts what is intended to be the public interface:
 	A set of macros that generate instrumentation when PROFILER_ENABLED > 0
