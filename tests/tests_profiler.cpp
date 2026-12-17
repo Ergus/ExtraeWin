@@ -310,7 +310,7 @@ DEFINE_TEST(test_perf_unknown_counter) {
 	INSTRUMENT_FUNCTION();
 	try {
 		INSTRUMENT_PERF("this-counter-does-not-exist");
-#ifdef _WIN32
+#ifndef __linux__
 		throw profiler::profilerError("INSTRUMENT_PERF: unsupported counter 'this-counter-does-not-exist'");
 #endif
 	} catch (const profiler::profilerError &) {
@@ -363,7 +363,7 @@ DEFINE_TEST(test_perf_syscall_unknown) {
 	INSTRUMENT_FUNCTION();
 	try {
 		INSTRUMENT_PERF("syscall:this-syscall-does-not-exist");
-#ifdef _WIN32
+#ifndef __linux__
 		throw profiler::profilerError("INSTRUMENT_PERF: unknown syscall 'syscall:this-syscall-does-not-exist'");
 #endif
 	} catch (const profiler::profilerError &) {

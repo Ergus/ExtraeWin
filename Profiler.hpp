@@ -32,7 +32,7 @@ namespace profiler::detail {
 	((CONDITION) ? static_cast<void>(0)                                             \
 	             : profiler::detail::assertFailed(#CONDITION, __FILE__, __LINE__))
 
-#if defined(WIN32) || defined(_WIN32) || defined(__WIN32) && !defined(__CYGWIN__)
+#if (defined(WIN32) || defined(_WIN32) || defined(__WIN32)) && !defined(__CYGWIN__)
 
 #include <windows.h>
 #include <processthreadsapi.h>
@@ -82,15 +82,19 @@ namespace {
 	#define FUNC_NAME __FUNCSIG__
 }
 
-#else // defined(WIN32)
+#elif defined(__linux__) || defined(__CYGWIN__)
 
 #include <unistd.h>
+#include <sched.h>
 #include <algorithm>
 #include <array>
 #include <numeric>
+
+#ifdef __linux__  // perf counters
 #include <linux/perf_event.h>
 #include <sys/ioctl.h>
 #include <sys/syscall.h>
+#endif
 
 #ifdef _PSTL_PAR_BACKEND_TBB // This macro is defined in gcc libraries
 #include <oneapi/tbb/global_control.h>
@@ -145,7 +149,11 @@ namespace {
 
 }
 
-#endif // defined(WIN32)
+#else
+
+#error "Profiler.hpp supports only Windows, Linux and Cygwin"
+
+#endif // platform
 
 // Not anonymous: the statics must be shared by all translation units.
 namespace profiler::detail {
