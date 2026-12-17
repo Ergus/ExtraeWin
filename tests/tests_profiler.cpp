@@ -163,6 +163,12 @@ DEFINE_TEST(test_event_ids_exhausted) {
 	throw std::runtime_error("Expected profilerError after exhausting the event ids");
 }
 
+// A trace file that cannot be written is reported; CMake checks the message
+DEFINE_TEST(test_trace_write_error) {
+	INSTRUMENT_FUNCTION();
+	std::filesystem::remove_all(profiler::infoGlobal.traceDirectory);
+}
+
 // profiler::mutex: lock, unlock, try_lock; more than 65534 mutexes must throw
 DEFINE_TEST(test_mutex) {
 	profiler::mutex m;

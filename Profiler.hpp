@@ -7,6 +7,8 @@
 #include <vector>
 #include <fstream>
 #include <cstdlib>
+#include <cerrno>
+#include <system_error>
 #include <chrono>
 #include <atomic>
 #include <mutex>
@@ -299,6 +301,7 @@ namespace profiler {
 
 		EventEntry *_entries {nullptr};   //< Buffer with entries; it will be flushed when the number of entries reach _maxEntries;
 		size_t _nEntries {0};
+		bool _writeFailed {false};        //< A write error was already reported for this file
 
 		void flushBuffer()
 		{
@@ -328,6 +331,14 @@ namespace profiler {
 			// Go to end and write the data
 			_file.seekp(0, std::ios_base::end);
 			_file.write(reinterpret_cast<char *>(_entries), _nEntries * sizeof(EventEntry));
+			_file.flush();  // surface write errors now, not at close
+
+			if (!_file && !_writeFailed) {
+				_writeFailed = true;
+				std::cerr << "Profiler error: cannot write " << _fileName << ": "
+				          << std::generic_category().message(errno)
+				          << "; this trace file is incomplete" << std::endl;
+			}
 
 			// Clear the buffer.
 			_nEntries = 0;
