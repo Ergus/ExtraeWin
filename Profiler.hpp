@@ -446,7 +446,13 @@ namespace profiler {
 			nameEntry entry = {eventName, fileName, line};
 
 			if (event == EventId())
+			{
+				if (_counter == maxEvent)
+					throw profilerError(
+						"Cannot register event: '" + eventName + "': the "
+						+ std::to_string(maxEvent - maxUserEvent) + " automatic event ids are exhausted");
 				event = ++_counter;
+			}
 
 			auto it_pair = _namesEventMap.emplace(event, entry);
 
