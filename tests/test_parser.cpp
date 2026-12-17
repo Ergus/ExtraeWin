@@ -280,6 +280,17 @@ DEFINE_TEST(test_wide_value_and_time)
 	assert(lines[2] == "2:0:1:1:1:281474976710655:1:281474976710655");
 }
 
+/** A directory without events must cause the parser to fail. */
+DEFINE_TEST(test_no_events_rejected)
+{
+	TempDir tmp;
+
+	assert(runParser(gParserPath, tmp.path) != 0);
+
+	writeTraceFile(tmp.path / "thread_1.bin", 1, 1001, 1000000000ULL, {});
+	assert(runParser(gParserPath, tmp.path) != 0);
+}
+
 /** Non-monotonic timestamps in a trace file must cause the parser to fail. */
 DEFINE_TEST(test_non_monotonic_rejected)
 {

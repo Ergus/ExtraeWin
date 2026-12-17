@@ -228,6 +228,10 @@ public:
 			std::cout << "Processing trace file: " << file.path() << std::endl;
 			_traceMap.emplace_back(file.path());
 		}
+
+		if (std::all_of(_traceMap.begin(), _traceMap.end(),
+		                [](const TraceFile &tf) { return tf._header->_nentries == 0; }))
+			throw std::runtime_error("No events found in: " + dirPath.string());
 	}
 
 	friend std::ostream& operator<<(std::ostream& os, const ParsedTraces& in)
