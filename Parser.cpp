@@ -287,7 +287,7 @@ public:
 
 
 int main(int argc, char **argv)
-{
+try {
 	// Replace the default terminate handler so that any unhandled exception
 	// causes an immediate exit with a non-zero code instead of invoking the
 	// platform crash reporter (WER on Windows), which would hang in CI.
@@ -308,4 +308,8 @@ int main(int argc, char **argv)
 	std::cout << "Trace file created: " << outFilePath << std::endl;
 
 	return 0;
+}
+catch (const std::exception &e) {
+	std::cerr << "Error: " << e.what() << std::endl;
+	return 1;
 }
