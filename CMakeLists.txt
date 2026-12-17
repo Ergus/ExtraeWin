@@ -3,15 +3,12 @@ cmake_minimum_required(VERSION 3.10)
 
 project(ExtraeWin LANGUAGES CXX)
 
-# Set C++ 17 standard with no extensions
+# C++17.  Compiler extensions stay on: before C++20, calling a variadic macro
+# without variadic arguments is an extension (available in GCC, Clang and MSVC).
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED On)
 
-# Variadic macros with no arguments are an extension, but available in
-# gcc, clan and msvc
-# set(CMAKE_CXX_EXTENSIONS Off)
-
-# Compile main with TB (for policies) and WALL
+# Warnings.  TBB is optional: only the parallel algorithms on GCC need it.
 if (CMAKE_CXX_COMPILER_ID MATCHES "MSVC") # warning level 4
     add_compile_options(/W4)
 else() # additional warnings
