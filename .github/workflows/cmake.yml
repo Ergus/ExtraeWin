@@ -14,6 +14,7 @@ jobs:
     runs-on: ${{ matrix.config.os }}
     env:
       CC: ${{ matrix.config.cc }}
+      CXX: ${{ matrix.config.cxx }}
     timeout-minutes: 5
     strategy:
       fail-fast: false
