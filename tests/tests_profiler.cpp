@@ -100,6 +100,16 @@ DEFINE_TEST(test_scope_update) {
 	std::this_thread::sleep_for(std::chrono::milliseconds(10));
 }
 
+// *_UPDATE with runtime values, in unbraced loops
+DEFINE_TEST(test_update_runtime_value) {
+	INSTRUMENT_FUNCTION();
+	INSTRUMENT_SCOPE(runtime_scope, 1);
+	for (size_t i = 0; i < 3; ++i)
+		INSTRUMENT_SCOPE_UPDATE(runtime_scope, 10 + i, "step");
+	for (size_t i = 0; i < 3; ++i)
+		INSTRUMENT_FUNCTION_UPDATE(20 + i, "phase");
+}
+
 // INSTRUMENT_FUNCTION_UPDATE interleaved with INSTRUMENT_SCOPE
 DEFINE_TEST(test_function_and_scope) {
 	INSTRUMENT_FUNCTION();
