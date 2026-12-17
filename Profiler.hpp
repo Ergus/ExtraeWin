@@ -176,18 +176,8 @@ namespace profiler::detail {
 		static const std::chrono::steady_clock::time_point begin
 			= std::chrono::steady_clock::now();
 
-		thread_local std::chrono::steady_clock::time_point last
-			= std::chrono::steady_clock::now();
-
-		std::chrono::steady_clock::time_point current
-			= std::chrono::steady_clock::now();
-
-		if (current < last)
-			throw std::runtime_error("Consecutive time error");
-
-		last = current;
-
-		return std::chrono::duration_cast<std::chrono::nanoseconds>(current - begin).count();
+		return std::chrono::duration_cast<std::chrono::nanoseconds>(
+			std::chrono::steady_clock::now() - begin).count();
 	}
 
 
@@ -316,11 +306,6 @@ namespace profiler {
 				_file.write(reinterpret_cast<char *>(&_header), sizeof(TraceHeader));
 			}
 
-			for (size_t i = 1; i < _nEntries; ++i) {
-				if (_entries[i - 1]._time > _entries[i]._time)
-					std::cerr << "Two events are not time consecutive: " <<  std::to_string(i) << std::endl;
-			}
-
 			std::cout << "# Flushed: " << _fileName << " << " << _header._totalFlushed << " + " << _nEntries << std::endl;
 			_header._totalFlushed += _nEntries;
 
@@ -371,9 +356,6 @@ namespace profiler {
 		{
 			new (&_entries[_nEntries++]) EventEntry(id, value);
 
-			if (_nEntries > 1 && _entries[_nEntries - 2]._time > _entries[_nEntries - 1]._time)
-				throw profilerError("Registered event is not time consecutive: " + std::to_string(_nEntries - 1));
-
 			PROFILER_ASSERT(_nEntries <= _maxEntries);
 			if (_nEntries == _maxEntries)
 				flushBuffer();
@@ -386,9 +368,6 @@ namespace profiler {
 			for (size_t i = 0; i < count; ++i)
 			{
 				new (&_entries[_nEntries++]) EventEntry(events[i].first, events[i].second, t, core);
-
-				if (_nEntries > 1 && _entries[_nEntries - 2]._time > _entries[_nEntries - 1]._time)
-					throw profilerError("Registered event is not time consecutive: " + std::to_string(_nEntries - 1));
 
 				PROFILER_ASSERT(_nEntries <= _maxEntries);
 				if (_nEntries == _maxEntries)
