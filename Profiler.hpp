@@ -488,6 +488,11 @@ namespace profiler {
 			if (valueName.empty())
 				valueName = defaultName(fileName, line);
 
+			if (value == 0)
+				throw profilerError(
+					"Cannot register event value: '" + valueName
+					+ "': value 0 is reserved for the end of an event");
+
 			std::lock_guard<std::shared_mutex> lk(_namesMutex);
 			auto itEvent = _namesEventMap.find(event);
 
@@ -804,19 +809,21 @@ namespace profiler {
 	    fiasco. */
 	inline Global & infoGlobal = Global::getInfoGlobal();
 
-	/** Public function to create new events.
+	/** Register an event name; returns its id.
+	    A name that is already registered returns the existing id. */
+	inline EventId registerEvent(
+		const std::string &name, const std::string &fileName, size_t line,
+		EventId event = EventId()
+	) {
+		return infoGlobal._namesSet.registerEventName(name, fileName, line, event);
+	}
 
-	   This registers a new pair eventName -> value wrapping Object oriented
-	   calls. */
-	inline EventId registerName(
-		const std::string &name,
-		const std::string &fileName, size_t line,
+	/** Register a name for \a value of \a event; returns \a value. */
+	inline EventId registerValue(
+		const std::string &name, const std::string &fileName, size_t line,
 		EventId event, EventId value
 	) {
-		if (value == 0)
-			return infoGlobal._namesSet.registerEventName(name, fileName, line, event);
-		else
-			return infoGlobal._namesSet.registerValueName(name, fileName, line, event, value);
+		return infoGlobal._namesSet.registerValueName(name, fileName, line, event, value);
 	}
 
 	/** Register a function event and name its value 1; returns the event id.
@@ -825,9 +832,9 @@ namespace profiler {
 		std::string_view name, const char *signature, const char *function,
 		const std::string &fileName, size_t line
 	) {
-		const EventId id = registerName(
-			std::string(name.empty() ? std::string_view(signature) : name), fileName, line, 0, 0);
-		registerName(function, fileName, line, id, 1);
+		const EventId id = registerEvent(
+			std::string(name.empty() ? std::string_view(signature) : name), fileName, line);
+		registerValue(function, fileName, line, id, 1);
 		return id;
 	}
 
@@ -877,7 +884,7 @@ namespace profiler {
 		mutex()
 			: _id(nextId())
 		{
-			registerName("mutex_" + std::to_string(_id), "", 0, infoGlobal.mutexID, _id);
+			registerValue("mutex_" + std::to_string(_id), "", 0, infoGlobal.mutexID, _id);
 		}
 
 		mutex(const mutex &) = delete;
@@ -1061,7 +1068,7 @@ namespace profiler {
 				return {PERF_TYPE_TRACEPOINT,
 				        findSyscallTracepointId(name.substr(syscallPrefix.size())),
 				        false,
-				        registerName(std::string(name), "", 0, 0, 0)};
+				        registerEvent(std::string(name), "", 0)};
 
 			const auto it = std::lower_bound(std::begin(allCounters), std::end(allCounters), name);
 			if (it == std::end(allCounters) || it->name != name)
@@ -1284,7 +1291,7 @@ namespace profiler {
 	{                                                                               \
 		const profiler::EventValue __profiler_value = VALUE;                        \
 		[[maybe_unused]] static const profiler::EventId __profiler_registered =     \
-			profiler::registerName(std::string(__VA_ARGS__), __FILE__, __LINE__,    \
+			profiler::registerValue(std::string(__VA_ARGS__), __FILE__, __LINE__,   \
 				ID, static_cast<profiler::EventId>(__profiler_value));              \
 		profiler::Global::getInfoThread().eventsBuffer.emplaceEvent(              \
 			ID, __profiler_value);                                                  \
@@ -1297,7 +1304,7 @@ namespace profiler {
 #define INSTRUMENT_EVENT(NAME, VALUE)                                               \
 	{                                                                               \
 		static const profiler::EventId __profiler_event_id =                        \
-			profiler::registerName(NAME, __FILE__, __LINE__, 0, 0);                 \
+			profiler::registerEvent(NAME, __FILE__, __LINE__);                      \
 		profiler::Global::getInfoThread().eventsBuffer.emplaceEvent(              \
 			__profiler_event_id, VALUE);                                            \
 	}
@@ -1310,7 +1317,7 @@ namespace profiler {
    automatically when the scope exits. */
 #define INSTRUMENT_SCOPE(TAG, VALUE)                                                \
 	static const profiler::EventId PROFILER_CAT(__profiler_scope_id_,TAG) =                 \
-		profiler::registerName(#TAG, __FILE__, __LINE__, 0, 0);                     \
+		profiler::registerEvent(#TAG, __FILE__, __LINE__);                          \
 	profiler::ProfilerGuard PROFILER_CAT(__profiler_guard_,TAG)(                           \
 		PROFILER_CAT(__profiler_scope_id_,TAG), VALUE);
 

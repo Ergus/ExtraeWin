@@ -147,12 +147,12 @@ DEFINE_TEST(test_value_overflow) {
 	INSTRUMENT_EVENT("overflow_event", 0);
 }
 
-// registerName: exhausting the automatic event ids must throw, not wrap
+// registerEvent: exhausting the automatic event ids must throw, not wrap
 DEFINE_TEST(test_event_ids_exhausted) {
 	profiler::EventId last = 0;
 	try {
 		for (size_t i = 0; i < 40000; ++i)
-			last = profiler::registerName("event_" + std::to_string(i), __FILE__, __LINE__, 0, 0);
+			last = profiler::registerEvent("event_" + std::to_string(i), __FILE__, __LINE__);
 	} catch (const profiler::profilerError &) {
 		if (last != profiler::NameSet::maxEvent)
 			throw std::runtime_error("Event ids were not used up to the last one");
