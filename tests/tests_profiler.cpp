@@ -375,8 +375,7 @@ DEFINE_TEST(test_perf_syscall_unknown) {
 	bool readable = false;
 	for (const char *base : {"/sys/kernel/tracing", "/sys/kernel/debug/tracing"}) {
 		std::error_code ec;
-		const std::filesystem::directory_iterator it(std::string(base) + "/events/syscalls", ec);
-		readable = readable || !ec;
+		readable = readable || std::filesystem::exists(std::string(base) + "/events/syscalls", ec);
 	}
 	const std::string expected = readable ? "unknown syscall" : "tracefs is not readable";
 
