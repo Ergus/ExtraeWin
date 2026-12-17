@@ -121,3 +121,43 @@ jobs:
       - name: Test
         working-directory: build
         run: ctest --output-on-failure
+
+  cygwin:
+    name: Test on Windows with Cygwin
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      # Login shell with a Cygwin-only PATH that stays in the workspace.
+      CHERE_INVOKING: 1
+      CYGWIN_NOWINPATH: 1
+    defaults:
+      run:
+        shell: C:\cygwin\bin\bash.exe --login -eo pipefail -o igncr '{0}'
+
+    steps:
+      - name: Keep LF line endings
+        shell: pwsh
+        run: git config --global core.autocrlf input
+
+      - uses: actions/checkout@v6
+
+      - uses: cygwin/cygwin-install-action@v7
+        with:
+          install-dir: 'C:\cygwin'
+          packages: |
+            gcc-g++
+            cmake
+            make
+
+      - name: Prints
+        run: g++ --version
+
+      - name: Configure CMake
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Debug
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        working-directory: build
+        run: ctest --output-on-failure
