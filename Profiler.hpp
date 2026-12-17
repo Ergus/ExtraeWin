@@ -167,8 +167,15 @@ namespace profiler {
 	/** Type used for event IDs and sub-value indices throughout the profiler. */
 	using EventId = uint16_t;
 
-	/** Type used for event measurement values stored in each EventEntry. */
-	using EventValue = uint32_t;
+	/** Type used for event measurement values.
+	    Each EventEntry stores 48 bits; larger values saturate at maxEventValue. */
+	using EventValue = uint64_t;
+
+	/** Largest value an EventEntry can store. */
+	inline constexpr EventValue maxEventValue = (EventValue{1} << 48) - 1;
+
+	/** Largest timestamp in nanoseconds an EventEntry can store (~78 hours). */
+	inline constexpr uint64_t maxEventTime = (uint64_t{1} << 48) - 1;
 
 	/** Custom error class to handle them if needed. */
 	class profilerError : public std::exception {
@@ -213,18 +220,49 @@ namespace profiler {
 			Every starting event needs and end event. But I cannot ensure that they
 			will be in the same cpu (due to thread migration), but they will in the
 			same thread. So, I also save the threadId with every event in order to
-			make a right reconstruction latter. */
+			make a right reconstruction latter.
+
+			Layout: two 64-bit words, 16 bytes, 8-byte alignment, no padding.
+			  word 0: _time (48 bits) | _id   (16 bits)
+			  word 1: _core (16 bits) | _value (48 bits)
+			All fields share one declared type: MSVC only packs adjacent
+			bit-fields of the same type into one storage unit.
+
+			Limits: _time saturates at maxEventTime and _value at
+			maxEventValue; see saturate(). */
 		struct EventEntry {
-			const uint64_t _time;
-			const EventId  _id;
-			const uint16_t _core;
-			const EventValue _value;
+			const uint64_t _time  : 48;
+			const uint64_t _id    : 16;
+			const uint64_t _core  : 16;
+			const uint64_t _value : 48;
+
+			static inline std::atomic_flag timeOverflowReported = ATOMIC_FLAG_INIT;
+			static inline std::atomic_flag valueOverflowReported = ATOMIC_FLAG_INIT;
+
+			/** Clamp \a v to \a max.
+			    Saturation keeps timestamps monotonic and counters from looking
+			    reset, which wrapping would not.  The first overflow of each field
+			    prints a warning to stderr; later ones are silent, because one
+			    message per event would flood the output. */
+			static uint64_t saturate(
+				uint64_t v, uint64_t max, const char *field, EventId id, std::atomic_flag &reported
+			) {
+				if (v <= max)
+					return v;
+
+				if (!reported.test_and_set())
+					std::cerr << "Profiler warning: " << field << " " << v
+					          << " of event " << id << " exceeds the record limit " << max
+					          << "; stored saturated. Later overflows are not reported."
+					          << std::endl;
+				return max;
+			}
 
 			EventEntry(EventId id, EventValue value, uint64_t time, uint16_t core)
-				: _time(time)
+				: _time(saturate(time, maxEventTime, "time", id, timeOverflowReported))
 				, _id(id)
 				, _core(core)
-				, _value(value)
+				, _value(saturate(value, maxEventValue, "value", id, valueOverflowReported))
 			{
 			}
 
@@ -233,6 +271,10 @@ namespace profiler {
 			{
 			}
 		};
+
+		// The parser reads these records raw: the layout is the file format.
+		static_assert(sizeof(EventEntry) == 16 && alignof(EventEntry) == 8,
+		              "EventEntry must be 16 bytes, 8-byte aligned, without padding");
 
 		/** Maximum size for the buffers = 1Mb */
 		static constexpr size_t _maxEntries = ( bSize + sizeof(EventEntry) - 1 ) / sizeof(EventEntry);
@@ -1120,12 +1162,7 @@ namespace profiler {
 
 			// _readBuf[0] == nr; counter values at [1.._n]
 			for (size_t i = 0; i < _n; ++i)
-			{
-				const uint64_t raw = _readBuf[i + 1];
-				values[i] = (raw > std::numeric_limits<EventValue>::max())
-					? std::numeric_limits<EventValue>::max()
-					: static_cast<EventValue>(raw);
-			}
+				values[i] = _readBuf[i + 1];  // EventEntry saturates and reports overflow
 			return values;
 		}
 

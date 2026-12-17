@@ -122,13 +122,16 @@ public:
 		uint64_t _startGTime;
 	};
 
-	//! Event record matching the layout written by Profiler.hpp
+	//! Event record matching the layout written by Profiler.hpp:
+	//! two 64-bit words, 16 bytes, 8-byte alignment, no padding.
 	struct EventEntry {
-		uint64_t _time;
-		uint16_t _id;
-		uint16_t _core;
-		uint32_t _value;
+		uint64_t _time  : 48;
+		uint64_t _id    : 16;
+		uint64_t _core  : 16;
+		uint64_t _value : 48;
 	};
+	static_assert(sizeof(EventEntry) == 16 && alignof(EventEntry) == 8,
+	              "EventEntry must match the record layout of Profiler.hpp");
 
 	const TraceHeader *_header = nullptr;
 	const EventEntry  *_events = nullptr;
@@ -174,7 +177,7 @@ public:
 					"Non-monotonic timestamp at event " + std::to_string(i)
 					+ " in file: " + path.string());
 			lastTime = _events[i]._time;
-			_coresList.emplace(_events[i]._core);
+			_coresList.insert(static_cast<uint16_t>(_events[i]._core));
 		}
 	}
 
@@ -240,8 +243,11 @@ public:
 			allCores.insert(tf._coresList.begin(), tf._coresList.end());
 			startGTime = std::min(startGTime, tf._header->_startGTime);
 			if (tf._header->_nentries > 0) {
-				firstTime = std::min(firstTime, tf.begin()->_time);
-				lastTime  = std::max(lastTime,  (tf.end() - 1)->_time);
+				// Copy the bit-fields: std::min/max take references, which cannot bind to them.
+				const uint64_t fileFirst = tf.begin()->_time;
+				const uint64_t fileLast  = (tf.end() - 1)->_time;
+				firstTime = std::min(firstTime, fileFirst);
+				lastTime  = std::max(lastTime,  fileLast);
 			}
 		}
 
