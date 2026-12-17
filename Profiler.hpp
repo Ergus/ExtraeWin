@@ -315,6 +315,7 @@ namespace profiler {
 		std::unique_ptr<EventEntry[]> _entries {new EventEntry[_maxEntries]};
 		size_t _nEntries {0};
 		bool _writeFailed {false};        //< A write error was already reported for this file
+		TraceHeader _header;
 
 		void flushBuffer()
 		{
@@ -395,8 +396,6 @@ namespace profiler {
 			for (size_t i = 0; i < count; ++i)
 				push(events[i].first, events[i].second, t, core);
 		}
-
-		TraceHeader _header;
 
 	}; // Buffer
 
@@ -680,7 +679,6 @@ namespace profiler {
 		duration. However, it is the best we have until we can enforce some
 		thread hooks. */
 	class InfoThread {
-		const uint64_t _tid;
 	public:
 		Buffer &eventsBuffer;
 
@@ -1245,10 +1243,9 @@ namespace profiler {
 
 	// =================== InfoThread ==========================================
 	inline InfoThread::InfoThread()
-		: _tid(std::hash<std::thread::id>()(std::this_thread::get_id()))
-		, eventsBuffer(infoGlobal._buffersSet.getThreadBuffer(_tid))
+		: eventsBuffer(infoGlobal._buffersSet.getThreadBuffer(
+			std::hash<std::thread::id>()(std::this_thread::get_id())))
 	{
-		PROFILER_ASSERT(_tid == eventsBuffer._header._tid);
 		eventsBuffer.emplaceEvent(infoGlobal.threadEventID, 1);
 	}
 
