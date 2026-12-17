@@ -659,7 +659,6 @@ namespace profiler {
 	};
 
 	class PerfCounter;  // full definition after Global is complete
-	class PerfGroup;
 #endif
 
 	/** Class for thread local singleton.
@@ -695,11 +694,11 @@ namespace profiler {
 		static inline thread_local bool stopped = false;
 
 #ifdef __linux__
-		/** Returns the shared PerfCounter for the given group on this thread,
+		/** Returns the shared PerfCounter for the given counter names on this thread,
 		    creating and resetting it once if it does not yet exist.
 		    All INSTRUMENT_PERF call sites with the same names share one FD and one
 		    reset point, so emitted values are thread-absolute. */
-		PerfCounter &getOrCreatePerfCounter(const PerfGroup &group);
+		PerfCounter &getOrCreatePerfCounter(std::initializer_list<const char *> names);
 	private:
 		std::map<std::vector<std::string>, std::unique_ptr<PerfCounter>> _perfCounters;
 #endif
@@ -910,137 +909,6 @@ namespace profiler {
 	};
 
 #ifdef __linux__
-	/** The counters of one INSTRUMENT_PERF call site.
-
-	    Built once per process: the names are constants, so what they resolve
-	    to is the same for every thread.  Each thread opens its own
-	    PerfCounter from it.
-
-	    Throws profilerError for an unsupported name or counters of mixed types. */
-	class PerfGroup
-	{
-	public:
-		static constexpr size_t maxGroupSize = 4;
-
-		/** What perf_event_open needs for one counter, plus its profiler event id. */
-		struct Resolved
-		{
-			uint32_t type;
-			uint64_t config;
-			bool excludeKernel;
-			EventId id;
-		};
-
-		std::vector<std::string> names;  //!< sorted: identifies the group within a thread
-		std::array<Resolved, maxGroupSize> counters {};
-
-		explicit PerfGroup(std::initializer_list<const char *> list)
-			: names(list.begin(), list.end())
-		{
-			std::sort(names.begin(), names.end());
-
-			// All counters in a perf event group must share the same PMU
-			// (hardware, software, or tracepoint — mixing is not supported).
-			for (size_t i = 0; i < names.size(); ++i)
-			{
-				counters[i] = resolve(names[i]);
-				if (counters[i].type != counters[0].type)
-					throw profilerError(
-						"INSTRUMENT_PERF: cannot mix " + std::string(typeName(counters[0].type))
-						+ " and " + std::string(typeName(counters[i].type))
-						+ " counters in one group (different PMUs)");
-			}
-		}
-
-		/** Formats counter names as "['a', 'b']" for error messages. */
-		static std::string format(const std::vector<std::string> &v)
-		{
-			std::string s = "[";
-			for (size_t i = 0; i < v.size(); ++i) {
-				if (i > 0) s += ", ";
-				s += "'" + v[i] + "'";
-			}
-			return s + "]";
-		}
-
-	private:
-		/** Search the kernel tracing filesystem for the tracepoint ID of a syscall.
-
-		    Tracepoint IDs are assigned dynamically by the kernel at boot so they
-		    cannot live in a static table; they must be read from tracefs at runtime.
-
-		    Returns the ID (always > 0) if found and readable.
-		    Throws profilerError if the syscall name is unknown, or if tracefs
-		    or the id file is not readable. */
-		static uint64_t findSyscallTracepointId(std::string_view syscallName)
-		{
-			const std::string entryName = "sys_enter_" + std::string(syscallName);
-			bool accessible = false;
-
-			for (const char *base : {"/sys/kernel/tracing", "/sys/kernel/debug/tracing"}) {
-				const std::string syscallsDir = std::string(base) + "/events/syscalls";
-				const std::string entryDir = syscallsDir + "/" + entryName;
-
-				// error_code: no exception when tracefs is not mounted or not accessible.
-				std::error_code ec;
-				if (!std::filesystem::exists(syscallsDir, ec))
-					continue;
-				accessible = true;
-
-				if (!std::filesystem::exists(entryDir, ec))
-					continue;
-
-				// Tracepoint exists; try to read its id file.
-				// This may still fail with EACCES on locked-down systems.
-				if (uint64_t traceId = 0; std::ifstream(entryDir + "/id") >> traceId)
-					return traceId;
-				throw profilerError(
-					"INSTRUMENT_PERF: syscall tracepoint 'syscall:" + std::string(syscallName)
-					+ "' exists in tracefs but its id file is not readable"
-					" (check the tracefs permissions)");
-			}
-
-			if (!accessible)
-				throw profilerError(
-					"INSTRUMENT_PERF: cannot look up 'syscall:" + std::string(syscallName)
-					+ "': tracefs is not readable (/sys/kernel/tracing is root-only by default)");
-
-			throw profilerError("INSTRUMENT_PERF: unknown syscall 'syscall:" + std::string(syscallName) + "'");
-		}
-
-		/** Resolve a counter name: "syscall:<name>" or an entry of allCounters.
-		    Throws profilerError if the name is not supported. */
-		static Resolved resolve(std::string_view name)
-		{
-			static constexpr std::string_view syscallPrefix = "syscall:";
-			if (name.substr(0, syscallPrefix.size()) == syscallPrefix)
-				// Tracepoints fire in kernel space: exclude_kernel must be 0.
-				return {PERF_TYPE_TRACEPOINT,
-				        findSyscallTracepointId(name.substr(syscallPrefix.size())),
-				        false,
-				        registerName(std::string(name), "", 0, 0, 0)};
-
-			const auto it = std::lower_bound(std::begin(allCounters), std::end(allCounters), name);
-			if (it == std::end(allCounters) || it->name != name)
-				throw profilerError("INSTRUMENT_PERF: unsupported counter '" + std::string(name) + "'");
-
-			return {it->type, it->config, !it->countKernel,
-			        infoGlobal._namesSet.lookupEventName(name)};
-		}
-
-		/** Returns the human-readable PMU class name for a PERF_TYPE_* constant. */
-		static std::string_view typeName(uint32_t type) noexcept
-		{
-			switch (type)
-			{
-				case PERF_TYPE_HARDWARE:   return "hardware";
-				case PERF_TYPE_SOFTWARE:   return "software";
-				case PERF_TYPE_TRACEPOINT: return "tracepoint";
-				default:                   return "unknown";
-			}
-		}
-	};
-
 	/** Wrapper around a Linux perf event group.
 
 	    Opens N counters as a kernel group: the first as leader
@@ -1062,8 +930,10 @@ namespace profiler {
 	    site by a static_assert in INSTRUMENT_PERF. */
 	class PerfCounter
 	{
-		static constexpr size_t maxGroupSize = PerfGroup::maxGroupSize;
+	public:
+		static constexpr size_t maxGroupSize = 4;
 
+	private:
 		int _fd = -1;
 
 		std::array<int, maxGroupSize>              _memberFds {};
@@ -1110,6 +980,79 @@ namespace profiler {
 			return {};
 		}
 
+		/** Search the kernel tracing filesystem for the tracepoint ID of a syscall.
+
+		    Tracepoint IDs are assigned dynamically by the kernel at boot so they
+		    cannot live in a static table; they must be read from tracefs at runtime.
+
+		    Returns the ID (always > 0) if found and readable.
+		    Throws profilerError if the syscall name is unknown, or if tracefs
+		    or the id file is not readable. */
+		static uint64_t findSyscallTracepointId(std::string_view syscallName)
+		{
+			const std::string entryName = "sys_enter_" + std::string(syscallName);
+			bool accessible = false;
+
+			for (const char *base : {"/sys/kernel/tracing", "/sys/kernel/debug/tracing"}) {
+				const std::string syscallsDir = std::string(base) + "/events/syscalls";
+				const std::string entryDir = syscallsDir + "/" + entryName;
+
+				// error_code: no exception when tracefs is not mounted or not accessible.
+				std::error_code ec;
+				if (!std::filesystem::exists(syscallsDir, ec))
+					continue;
+				accessible = true;
+
+				if (!std::filesystem::exists(entryDir, ec))
+					continue;
+
+				// Tracepoint exists; try to read its id file.
+				// This may still fail with EACCES on locked-down systems.
+				if (uint64_t traceId = 0; std::ifstream(entryDir + "/id") >> traceId)
+					return traceId;
+				throw profilerError(
+					"INSTRUMENT_PERF: syscall tracepoint 'syscall:" + std::string(syscallName)
+					+ "' exists in tracefs but its id file is not readable"
+					" (check the tracefs permissions)");
+			}
+
+			if (!accessible)
+				throw profilerError(
+					"INSTRUMENT_PERF: cannot look up 'syscall:" + std::string(syscallName)
+					+ "': tracefs is not readable (/sys/kernel/tracing is root-only by default)");
+
+			throw profilerError("INSTRUMENT_PERF: unknown syscall 'syscall:" + std::string(syscallName) + "'");
+		}
+
+		/** What perf_event_open needs for one counter, plus its profiler event id. */
+		struct Resolved
+		{
+			uint32_t type;
+			uint64_t config;
+			bool excludeKernel;
+			EventId id;
+		};
+
+		/** Resolve a counter name: "syscall:<name>" or an entry of allCounters.
+		    Throws profilerError if the name is not supported. */
+		static Resolved resolve(std::string_view name)
+		{
+			static constexpr std::string_view syscallPrefix = "syscall:";
+			if (name.substr(0, syscallPrefix.size()) == syscallPrefix)
+				// Tracepoints fire in kernel space: exclude_kernel must be 0.
+				return {PERF_TYPE_TRACEPOINT,
+				        findSyscallTracepointId(name.substr(syscallPrefix.size())),
+				        false,
+				        registerName(std::string(name), "", 0, 0, 0)};
+
+			const auto it = std::lower_bound(std::begin(allCounters), std::end(allCounters), name);
+			if (it == std::end(allCounters) || it->name != name)
+				throw profilerError("INSTRUMENT_PERF: unsupported counter '" + std::string(name) + "'");
+
+			return {it->type, it->config, !it->countKernel,
+			        infoGlobal._namesSet.lookupEventName(name)};
+		}
+
 		/** Close all open FDs and reset _fd to -1. */
 		void closeAll() noexcept
 		{
@@ -1118,25 +1061,60 @@ namespace profiler {
 				if (fd >= 0) { ::close(fd); fd = -1; }
 		}
 
-	public:
-		explicit PerfCounter(const PerfGroup &group)
+		/** Returns the human-readable PMU class name for a PERF_TYPE_* constant. */
+		static std::string_view typeName(uint32_t type) noexcept
 		{
-			_n = group.names.size();
+			switch (type)
+			{
+				case PERF_TYPE_HARDWARE:   return "hardware";
+				case PERF_TYPE_SOFTWARE:   return "software";
+				case PERF_TYPE_TRACEPOINT: return "tracepoint";
+				default:                   return "unknown";
+			}
+		}
+
+	public:
+		explicit PerfCounter(const std::vector<std::string> &names)
+		{
+			_n = names.size();
 			_memberFds.fill(-1);
 
+			// Pass 1: resolve the names and check group type compatibility.
+			// All counters in a perf event group must share the same PMU
+			// (hardware, software, or tracepoint — mixing is not supported).
+			std::array<Resolved, maxGroupSize> counters;
 			for (size_t i = 0; i < _n; ++i)
 			{
-				const PerfGroup::Resolved &counter = group.counters[i];
-				_ids[i] = counter.id;
+				counters[i] = resolve(names[i]);
+				_ids[i] = counters[i].id;
+				if (counters[i].type != counters[0].type)
+					throw profilerError(
+						"INSTRUMENT_PERF: cannot mix " + std::string(typeName(counters[0].type))
+						+ " and " + std::string(typeName(counters[i].type))
+						+ " counters in one group (different PMUs)");
+			}
 
-				const int fd = openPerfEvent(counter.type, counter.config, counter.excludeKernel, _fd);
+			// Pass 2: open FDs.  Nothing was opened before this point.
+			for (size_t i = 0; i < _n; ++i)
+			{
+				const int fd = openPerfEvent(
+					counters[i].type, counters[i].config, counters[i].excludeKernel, _fd);
 				if (fd < 0)
 				{
 					const int err = errno;
 					closeAll();
+					const auto makeGroupDesc = [&names]() {
+						return std::accumulate(
+							names.begin(), names.end(),
+							std::string("["),
+							[](std::string acc, const std::string &n) {
+								if (acc.size() > 1) acc += ", ";
+								return acc + "'" + n + "'";
+							}) + ']';
+					};
 					throw profilerError(
-						"INSTRUMENT_PERF: failed to open counter '" + group.names[i]
-						+ "' in group " + PerfGroup::format(group.names) + ": "
+						"INSTRUMENT_PERF: failed to open counter '" + names[i]
+						+ "' in group " + makeGroupDesc() + ": "
 						+ strerror(err) + groupOpenHint(err));
 				}
 
@@ -1180,9 +1158,11 @@ namespace profiler {
 		}
 	};
 
-	inline PerfCounter &InfoThread::getOrCreatePerfCounter(const PerfGroup &group)
+	inline PerfCounter &InfoThread::getOrCreatePerfCounter(
+		std::initializer_list<const char *> names)
 	{
-		const std::vector<std::string> &key = group.names;
+		std::vector<std::string> key(names.begin(), names.end());
+		std::sort(key.begin(), key.end());
 
 		const auto it = _perfCounters.find(key);
 		if (it != _perfCounters.end())
@@ -1192,6 +1172,15 @@ namespace profiler {
 		// but is not identical to it.  Two independent groups that count the same
 		// event produce independent FDs with different reset points, making their
 		// values incomparable in the trace.
+		const auto formatGroup = [](const std::vector<std::string> &v) {
+			std::string s = "[";
+			for (size_t i = 0; i < v.size(); ++i) {
+				if (i > 0) s += ", ";
+				s += "'" + v[i] + "'";
+			}
+			return s + "]";
+		};
+
 		for (const auto &[existingKey, ignored] : _perfCounters)
 		{
 			std::vector<std::string> overlap;
@@ -1201,15 +1190,15 @@ namespace profiler {
 				std::back_inserter(overlap));
 			if (!overlap.empty())
 				throw profilerError(
-					"INSTRUMENT_PERF: counter group " + PerfGroup::format(key)
-					+ " overlaps with existing group " + PerfGroup::format(existingKey)
-					+ " on counter(s) " + PerfGroup::format(overlap)
+					"INSTRUMENT_PERF: counter group " + formatGroup(key)
+					+ " overlaps with existing group " + formatGroup(existingKey)
+					+ " on counter(s) " + formatGroup(overlap)
 					+ "; each counter name must belong to at most one group per thread"
 					" — use the identical counter combination at every call site"
-					" that includes " + PerfGroup::format(overlap));
+					" that includes " + formatGroup(overlap));
 		}
 
-		auto [newIt, ok] = _perfCounters.emplace(key, std::make_unique<PerfCounter>(group));
+		auto [newIt, ok] = _perfCounters.emplace(key, std::make_unique<PerfCounter>(key));
 		return *newIt->second;
 	}
 #endif // __linux__
@@ -1365,13 +1354,12 @@ namespace profiler {
     ::read() syscall returns all values atomically.  Each counter produces
     its own EventEntry sharing the same _time and _core.
 
-    The names are resolved once per process.  A thread_local PerfCounter
-    group is opened once per (call site, thread).
+    A thread_local PerfCounter group is opened once per (call site, thread).
     The group is reset to zero at construction; subsequent calls emit
     absolute values since that reset.
 
     If the group cannot be opened a profilerError is thrown.
-    Counter names are read once: they must be constant.
+    Counter names are read once per thread: they must be constant.
 
     Only available on Linux. On other platforms this macro expands to nothing. */
 #ifdef __linux__
@@ -1384,12 +1372,10 @@ namespace profiler {
 			"INSTRUMENT_PERF: at least one counter name is required");                \
 		static_assert(PROFILER_NARGS(__VA_ARGS__) <= 4,                               \
 			"INSTRUMENT_PERF: at most 4 counters per call");                          \
-		static const profiler::PerfGroup __profiler_perf_group({__VA_ARGS__});        \
-		thread_local static profiler::PerfCounter &__profiler_perf_counter =          \
-			profiler::Global::getInfoThread().getOrCreatePerfCounter(                 \
-				__profiler_perf_group);                                               \
-		__profiler_perf_counter.emitAll(                                              \
-			profiler::Global::getInfoThread().eventsBuffer);                          \
+		thread_local static profiler::PerfCounter &                                   \
+			CAT(__profiler_perf_ctr_, __LINE__) =                                     \
+				profiler::Global::getInfoThread().getOrCreatePerfCounter({__VA_ARGS__}); \
+		CAT(__profiler_perf_ctr_, __LINE__).emitAll(profiler::Global::getInfoThread().eventsBuffer);                       \
 	}
 #else
 #define INSTRUMENT_PERF(...)
