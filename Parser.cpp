@@ -303,8 +303,12 @@ try {
 
 	std::filesystem::path outFilePath(dirPath / "Trace.prv");
 	std::ofstream traceFile(outFilePath, std::ios::out | std::ios::binary);
+	if (!traceFile)
+		throw std::runtime_error("Cannot create: " + outFilePath.string());
 
 	traceFile << traces << std::endl;
+	if (!traceFile)
+		throw std::runtime_error("Cannot write: " + outFilePath.string());
 
 	std::cout << "Trace file created: " << outFilePath << std::endl;
 
