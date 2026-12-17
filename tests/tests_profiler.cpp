@@ -89,6 +89,37 @@ DEFINE_TEST(test_update_runtime_value) {
 		INSTRUMENT_FUNCTION_UPDATE(20 + i, "phase");
 }
 
+// A second name for the same value of an event must throw
+DEFINE_TEST(test_duplicate_value_name) {
+	INSTRUMENT_SCOPE(duplicate_scope, 1);
+	INSTRUMENT_SCOPE_UPDATE(duplicate_scope, 2, "first");
+	try {
+		INSTRUMENT_SCOPE_UPDATE(duplicate_scope, 2, "second");
+	} catch (const profiler::profilerError &) {
+		return;
+	}
+	throw std::runtime_error("Expected profilerError for a duplicate value name");
+}
+
+// *_UPDATE with value 0 must throw: 0 is the end of the event
+DEFINE_TEST(test_update_zero_rejected) {
+	INSTRUMENT_SCOPE(zero_scope, 1);
+	try {
+		INSTRUMENT_SCOPE_UPDATE(zero_scope, 0, "zero");
+	} catch (const profiler::profilerError &) {
+		return;
+	}
+	throw std::runtime_error("Expected profilerError for an update with value 0");
+}
+
+// More events than one buffer holds: the buffer is flushed in the middle of
+// the run.  The end-to-end test counts the events read back.
+DEFINE_TEST(test_buffer_flush) {
+	for (size_t i = 0; i < 40000; ++i) {
+		INSTRUMENT_SCOPE(flush_scope, 1);
+	}
+}
+
 // INSTRUMENT_FUNCTION_UPDATE interleaved with INSTRUMENT_SCOPE
 DEFINE_TEST(test_function_and_scope) {
 	INSTRUMENT_FUNCTION();
@@ -177,6 +208,15 @@ DEFINE_TEST(test_multithreaded_function) {
 		threads.emplace_back(threaded_worker, i);
 	for (auto& t : threads)
 		t.join();
+}
+
+// Threads one after another: a new thread usually gets the id, and so the
+// buffer, of one that has finished
+DEFINE_TEST(test_thread_reuse) {
+	for (size_t i = 0; i < 8; ++i) {
+		std::thread t(threaded_worker, i);
+		t.join();
+	}
 }
 
 // INSTRUMENT_SCOPE + INSTRUMENT_SCOPE_UPDATE across multiple threads
