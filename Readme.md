@@ -145,10 +145,11 @@ doWork();
 INSTRUMENT_PERF("cpu-cycles");  // emits cycles consumed by doWork()
 ```
 
-If `name` is not in the supported list a `profilerError` exception is thrown
-at startup. If `perf_event_open` fails at runtime (e.g. due to system
-permission settings) a warning is printed to `stderr` and no events are
-emitted for that counter — the rest of the trace is unaffected.
+If `name` is not in the supported list, or `perf_event_open` fails (e.g. due
+to system permission settings or a missing hardware PMU), a `profilerError`
+exception is thrown the first time the call runs. The run stops there unless
+the caller catches it; a caught failure is retried, and throws again, on
+every later call.
 
 Supported hardware counters (`PERF_TYPE_HARDWARE`):
 
