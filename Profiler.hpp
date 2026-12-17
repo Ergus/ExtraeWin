@@ -94,6 +94,7 @@ namespace {
 
 #ifdef _PSTL_PAR_BACKEND_TBB // This macro is defined in gcc libraries
 #include <oneapi/tbb/global_control.h>
+#include <new>
 #endif
 
 namespace {
@@ -136,7 +137,7 @@ namespace {
 		#ifdef _PSTL_PAR_BACKEND_TBB
 		oneapi::tbb::task_scheduler_handle handle
 			= oneapi::tbb::task_scheduler_handle{oneapi::tbb::attach{}};
-		oneapi::tbb::finalize(handle);
+		oneapi::tbb::finalize(handle, std::nothrow);  // called from ~Global
 		#endif
 	}
 
