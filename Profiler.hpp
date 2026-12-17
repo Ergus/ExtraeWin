@@ -131,8 +131,9 @@ namespace {
 
 #endif // defined(WIN32)
 
-// Expand the empty namespace to add the common functions
-namespace {
+// External linkage is required: the static locals below must be the same
+// objects in every translation unit, otherwise each one gets its own time origin.
+namespace profiler::detail {
 
 	//! Get nanoseconds since the trace begins for a given timePoint
 	inline uint64_t getNanoseconds()
@@ -228,7 +229,7 @@ namespace profiler {
 			}
 
 			explicit EventEntry(EventId id, EventValue value)
-				: EventEntry(id, value, getNanoseconds(), getCPUId())
+				: EventEntry(id, value, detail::getNanoseconds(), getCPUId())
 			{
 			}
 		};
@@ -312,7 +313,7 @@ namespace profiler {
 
 		void emplaceMultipleEvents(const std::pair<EventId, EventValue> *events, size_t count)
 		{
-			const uint64_t t    = getNanoseconds();
+			const uint64_t t    = detail::getNanoseconds();
 			const uint16_t core = static_cast<uint16_t>(getCPUId());
 			for (size_t i = 0; i < count; ++i)
 			{
