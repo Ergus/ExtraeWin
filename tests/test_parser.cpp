@@ -264,7 +264,7 @@ DEFINE_TEST(test_wide_value_and_time)
 {
 	TempDir tmp;
 
-	const uint64_t maxField = (uint64_t{1} << 48) - 1;  // largest 48-bit time and value
+	const uint64_t maxField = (uint64_t{1} << 48) - 1;
 
 	const std::vector<EventEntry> events = {
 		{100,      1, 0, (uint64_t{1} << 40) + 5},
