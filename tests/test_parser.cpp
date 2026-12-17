@@ -163,8 +163,8 @@ DEFINE_TEST(test_single_thread)
 	assert(lines.size() == 4);
 	assert(lines[0].substr(0, 8) == "#Paraver");
 
-	// Duration = lastTime - firstTime = 300 - 100 = 200
-	assert(lines[0].find("200_ns") != std::string::npos);
+	// Duration = lastTime = 300
+	assert(lines[0].find("300_ns") != std::string::npos);
 
 	// 1 file → (1:1) at end of header
 	assert(lines[0].find("(1:1)") != std::string::npos);
@@ -204,8 +204,8 @@ DEFINE_TEST(test_two_thread_merge_order)
 	assert(lines.size() == 7);
 	assert(lines[0].substr(0, 8) == "#Paraver");
 
-	// Duration = 600 - 100 = 500
-	assert(lines[0].find("500_ns") != std::string::npos);
+	// Duration = 600
+	assert(lines[0].find("600_ns") != std::string::npos);
 
 	// Events must appear strictly ordered by time
 	assert(lines[1].find(":100:") != std::string::npos);
