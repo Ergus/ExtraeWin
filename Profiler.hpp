@@ -56,11 +56,11 @@ namespace {
 
 	inline std::string getHostName()
 	{
-		TCHAR  infoBuf[32767];
-		DWORD  bufCharCount = 32767;
+		char   infoBuf[MAX_COMPUTERNAME_LENGTH + 1];
+		DWORD  bufCharCount = sizeof(infoBuf);
 
 		// Get and display the name of the computer.
-		if (!GetComputerName( infoBuf, &bufCharCount ) )
+		if (!GetComputerNameA( infoBuf, &bufCharCount ) )
 			{
 				perror("GetComputerName failed");
 				abort();
@@ -113,10 +113,13 @@ namespace {
 	inline std::string getHostName()
 	{
 		constexpr size_t  len = 128;
-		char  infoBuf[len];
+		char  infoBuf[len] = {};
 
-		if (gethostname(infoBuf, len) != 0)
+		if (gethostname(infoBuf, len - 1) != 0)
+		{
 			perror("Error getting hostname");
+			return "unknown";
+		}
 
 		return infoBuf;
 	}
