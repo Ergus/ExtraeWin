@@ -142,11 +142,9 @@ DEFINE_TEST(test_nested) {
 
 // INSTRUMENT_EVENT: values wider than 48 bits are stored saturated; only the first warns
 DEFINE_TEST(test_value_overflow) {
-	const profiler::EventId id
-		= profiler::registerName("overflow_event", __FILE__, __LINE__, 0, 0);
-	INSTRUMENT_EVENT(id, profiler::maxEventValue + 1)
-	INSTRUMENT_EVENT(id, profiler::maxEventValue + 2)
-	INSTRUMENT_EVENT(id, 0)
+	INSTRUMENT_EVENT("overflow_event", profiler::maxEventValue + 1);
+	INSTRUMENT_EVENT("overflow_event", profiler::maxEventValue + 2);
+	INSTRUMENT_EVENT("overflow_event", 0);
 }
 
 // registerName: exhausting the automatic event ids must throw, not wrap

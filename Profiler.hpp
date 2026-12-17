@@ -1,5 +1,35 @@
 #pragma once
 
+#include <cstdint>
+#include <exception>
+#include <string>
+
+// Defined with the profiler enabled or disabled, so code that uses them
+// compiles in both modes.
+namespace profiler {
+
+	/** Type used for event IDs and sub-value indices throughout the profiler. */
+	using EventId = uint16_t;
+
+	/** Type used for event measurement values; EventEntry stores 48 bits. */
+	using EventValue = uint64_t;
+
+	inline constexpr EventValue maxEventValue = (EventValue{1} << 48) - 1;
+
+	/** Custom error class to handle them if needed. */
+	class profilerError : public std::exception {
+		const std::string message;
+    public:
+		explicit profilerError(const std::string &msg)
+			: message("Profiler error: " + msg) {}
+
+		const char *what () const throw ()
+		{
+			return message.c_str();
+		}
+	};
+}
+
 #if PROFILER_ENABLED > 0
 
 #include <iostream>
@@ -203,27 +233,7 @@ namespace profiler {
 
 	constexpr size_t bSize = (1 << 20);  //! Default buffer size in bytes (1Mb)
 
-	/** Type used for event IDs and sub-value indices throughout the profiler. */
-	using EventId = uint16_t;
-
-	/** Type used for event measurement values; EventEntry stores 48 bits. */
-	using EventValue = uint64_t;
-
-	inline constexpr EventValue maxEventValue = (EventValue{1} << 48) - 1;
 	inline constexpr uint64_t maxEventTime = (uint64_t{1} << 48) - 1;  // ns, ~78 hours
-
-	/** Custom error class to handle them if needed. */
-	class profilerError : public std::exception {
-		const std::string message;
-    public:
-		explicit profilerError(const std::string &msg)
-			: message("Profiler error: " + msg) {}
-
-		const char *what () const throw ()
-		{
-			return message.c_str();
-		}
-	};
 
 	/** Buffer class to store the events.
 
@@ -856,9 +866,6 @@ namespace profiler {
 
 	}; // ProfilerGuard
 
-#define INSTRUMENT_EVENT(ID, VALUE) \
-	profiler::Global::getInfoThread().eventsBuffer.emplaceEvent(ID, VALUE);
-
 
 	/** Intrumented mutex
 
@@ -880,27 +887,31 @@ namespace profiler {
 
 		void lock()
 		{
-			INSTRUMENT_EVENT(infoGlobal.mutexID, Global::mutexWaitingValue)
+			emit(Global::mutexWaitingValue);
 			_lock.lock();
-			INSTRUMENT_EVENT(infoGlobal.mutexID, _id)
+			emit(_id);
 		}
 
 		void unlock()
 		{
 			_lock.unlock();
-			INSTRUMENT_EVENT(infoGlobal.mutexID, 0)
+			emit(0);
 		}
 
 		bool try_lock()
 		{
 			const bool locked = _lock.try_lock();
-			if (locked) {
-				INSTRUMENT_EVENT(infoGlobal.mutexID, _id)
-			}
+			if (locked)
+				emit(_id);
 			return locked;
 		}
 
 	private:
+		static void emit(EventValue value)
+		{
+			Global::getInfoThread().eventsBuffer.emplaceEvent(infoGlobal.mutexID, value);
+		}
+
 		static EventId nextId()
 		{
 			const uint64_t id = _counter.fetch_add(1, std::memory_order_relaxed);
@@ -1299,6 +1310,18 @@ namespace profiler {
 			ID, __profiler_value);                                                  \
 	}
 
+/** Emit VALUE on the event called NAME.
+
+   NAME is a constant string, read once; the same name anywhere in the
+   program is the same event.  VALUE is read on every call. */
+#define INSTRUMENT_EVENT(NAME, VALUE)                                               \
+	{                                                                               \
+		static const profiler::EventId __profiler_event_id =                        \
+			profiler::registerName(NAME, __FILE__, __LINE__, 0, 0);                 \
+		profiler::Global::getInfoThread().eventsBuffer.emplaceEvent(              \
+			__profiler_event_id, VALUE);                                            \
+	}
+
 /** Instrument a named scope.
 
    TAG is a plain identifier used as the event name and to connect
@@ -1396,7 +1419,7 @@ namespace profiler {
 #define INSTRUMENT_PERF(...)
 
 namespace profiler {
-    using mutex = std::mutex;
+	using mutex = std::mutex;
 }
 
 #endif // PROFILER_ENABLED
