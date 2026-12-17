@@ -116,6 +116,14 @@ namespace profiler::detail {
 		return GetCurrentProcessId();
 	}
 
+	//! Thread-safe localtime: std::localtime shares one static buffer.
+	inline std::tm getLocalTime(time_t time)
+	{
+		std::tm result {};
+		localtime_s(&result, &time);
+		return result;
+	}
+
 	// In MSWindows this seems possible, but unneeded.
 	inline void killPool()
 	{
@@ -183,6 +191,14 @@ namespace profiler::detail {
 	inline int getPid()
 	{
 		return getpid();
+	}
+
+	//! Thread-safe localtime: std::localtime shares one static buffer.
+	inline std::tm getLocalTime(time_t time)
+	{
+		std::tm result {};
+		localtime_r(&time, &result);
+		return result;
 	}
 
 	// function to kill tbb thread-pool on linux.
@@ -722,8 +738,10 @@ namespace profiler {
 		{
 			const time_t localTime = static_cast<time_t>(systemTimePoint);
 
+			const std::tm localTm = detail::getLocalTime(localTime);
+
 			std::stringstream ss;
-			ss << "TRACEDIR_" << std::put_time(std::localtime(&localTime), "%Y-%m-%d_%H_%M_%S") << "_" << detail::getPid();
+			ss << "TRACEDIR_" << std::put_time(&localTm, "%Y-%m-%d_%H_%M_%S") << "_" << detail::getPid();
 			return ss.str();
 		}
 
