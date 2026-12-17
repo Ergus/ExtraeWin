@@ -639,6 +639,7 @@ namespace profiler {
 		std::string_view name;
 		uint32_t type;
 		uint64_t config;
+		bool countKernel = false;  //!< Open with exclude_kernel=0; needs perf_event_paranoid <= 1 or CAP_PERFMON.
 
 		constexpr bool operator<(std::string_view other) const { return name < other; }
 	};
@@ -647,17 +648,22 @@ namespace profiler {
 	    Opened with pid=0, cpu=-1: the kernel attaches each event to the calling
 	    thread and transparently saves/restores the counter on context switches
 	    and CPU migrations, so deltas always reflect only this thread's activity
-	    regardless of which core it runs on. */
+	    regardless of which core it runs on.
+
+	    Counters exclude kernel-mode activity unless countKernel is set.
+	    context-switches and cpu-migrations set it: the scheduler emits both
+	    events with kernel-mode registers, so exclude_kernel filters out every
+	    occurrence and the counter always reads 0. */
 	constexpr PerfCounterSpec allCounters[] = {
 		{"branch-instructions",     PERF_TYPE_HARDWARE, PERF_COUNT_HW_BRANCH_INSTRUCTIONS},
 		{"branch-misses",           PERF_TYPE_HARDWARE, PERF_COUNT_HW_BRANCH_MISSES},
 		{"bus-cycles",              PERF_TYPE_HARDWARE, PERF_COUNT_HW_BUS_CYCLES},
 		{"cache-misses",            PERF_TYPE_HARDWARE, PERF_COUNT_HW_CACHE_MISSES},
 		{"cache-references",        PERF_TYPE_HARDWARE, PERF_COUNT_HW_CACHE_REFERENCES},
-		{"context-switches",        PERF_TYPE_SOFTWARE, PERF_COUNT_SW_CONTEXT_SWITCHES},
+		{"context-switches",        PERF_TYPE_SOFTWARE, PERF_COUNT_SW_CONTEXT_SWITCHES, true},
 		{"cpu-clock",               PERF_TYPE_SOFTWARE, PERF_COUNT_SW_CPU_CLOCK},
 		{"cpu-cycles",              PERF_TYPE_HARDWARE, PERF_COUNT_HW_CPU_CYCLES},
-		{"cpu-migrations",          PERF_TYPE_SOFTWARE, PERF_COUNT_SW_CPU_MIGRATIONS},
+		{"cpu-migrations",          PERF_TYPE_SOFTWARE, PERF_COUNT_SW_CPU_MIGRATIONS, true},
 		{"instructions",            PERF_TYPE_HARDWARE, PERF_COUNT_HW_INSTRUCTIONS},
 		{"major-faults",            PERF_TYPE_SOFTWARE, PERF_COUNT_SW_PAGE_FAULTS_MAJ},
 		{"minor-faults",            PERF_TYPE_SOFTWARE, PERF_COUNT_SW_PAGE_FAULTS_MIN},
@@ -962,7 +968,7 @@ namespace profiler {
 			const auto it = std::lower_bound(std::begin(allCounters), std::end(allCounters), name);
 			if (it == std::end(allCounters) || it->name != name)
 				throw profilerError("INSTRUMENT_PERF: unsupported counter '" + std::string(name) + "'");
-			return {openPerfEvent(it->type, it->config, true, groupFd),
+			return {openPerfEvent(it->type, it->config, !it->countKernel, groupFd),
 			        infoGlobal._namesSet.lookupEventName(name)};
 		}
 
@@ -984,6 +990,9 @@ namespace profiler {
 			if (err == ENOENT)
 				return " (hardware PMU not available;"
 				       " this counter may not be supported by the CPU or hypervisor)";
+			if (err == EACCES || err == EPERM)
+				return " (counters that include kernel activity require"
+				       " perf_event_paranoid <= 1 or CAP_PERFMON)";
 			return {};
 		}
 

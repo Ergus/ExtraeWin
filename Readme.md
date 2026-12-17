@@ -171,10 +171,15 @@ Supported software counters (`PERF_TYPE_SOFTWARE`):
 | `cpu-clock` | CPU clock (high-resolution timer) |
 | `task-clock` | Clock time attributed to this thread |
 | `page-faults` | Total page faults |
-| `context-switches` | Context switches |
-| `cpu-migrations` | Times the thread migrated to a different CPU |
+| `context-switches` | Context switches (kernel event, see below) |
+| `cpu-migrations` | Times the thread migrated to a different CPU (kernel event, see below) |
 | `minor-faults` | Minor page faults (no disk I/O) |
 | `major-faults` | Major page faults (disk I/O required) |
+
+Counters exclude kernel-mode activity, except `context-switches` and
+`cpu-migrations`. The scheduler emits those two from kernel mode, so they
+are opened including kernel activity and require
+`/proc/sys/kernel/perf_event_paranoid <= 1` or `CAP_PERFMON`.
 
 All counters are opened with `pid=0, cpu=-1`: the kernel attaches each event
 to the calling thread and transparently saves/restores the hardware counter on

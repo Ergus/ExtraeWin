@@ -224,18 +224,24 @@ DEFINE_TEST(test_perf_cache_counters) {
 	INSTRUMENT_PERF("minor-faults");
 }
 
-// INSTRUMENT_PERF: task-clock and context-switches around a compute loop
+// INSTRUMENT_PERF: task-clock and context-switches around a compute loop.
+// context-switches counts kernel activity: it requires perf_event_paranoid <= 1
+// or CAP_PERFMON; skipped gracefully otherwise.
 DEFINE_TEST(test_perf_branch_counters) {
 	INSTRUMENT_FUNCTION();
 	std::vector<size_t> v(10000);
 	std::iota(v.begin(), v.end(), 0);
 	INSTRUMENT_PERF("task-clock");
-	INSTRUMENT_PERF("context-switches");
-	volatile size_t count = 0;
-	for (size_t x : v)
-		if (x % 3 == 0) ++count;
-	INSTRUMENT_PERF("task-clock");
-	INSTRUMENT_PERF("context-switches");
+	try {
+		INSTRUMENT_PERF("context-switches");
+		volatile size_t count = 0;
+		for (size_t x : v)
+			if (x % 3 == 0) ++count;
+		INSTRUMENT_PERF("task-clock");
+		INSTRUMENT_PERF("context-switches");
+	} catch (const profiler::profilerError &) {
+		return;
+	}
 }
 
 // INSTRUMENT_PERF: task-clock counter in a scoped loop
