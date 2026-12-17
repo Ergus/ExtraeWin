@@ -101,12 +101,12 @@ namespace profiler::detail {
 		char   infoBuf[MAX_COMPUTERNAME_LENGTH + 1];
 		DWORD  bufCharCount = sizeof(infoBuf);
 
-		// Get and display the name of the computer.
 		if (!GetComputerNameA( infoBuf, &bufCharCount ) )
-			{
-				perror("GetComputerName failed");
-				abort();
-			}
+		{
+			// Win32 reports through GetLastError, not errno.
+			std::cerr << "Error getting hostname: " << GetLastError() << std::endl;
+			return "unknown";
+		}
 
 		return infoBuf;
 	}
