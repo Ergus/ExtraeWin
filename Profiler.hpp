@@ -305,7 +305,6 @@ namespace profiler {
 				_file.write(reinterpret_cast<char *>(&_header), sizeof(TraceHeader));
 			}
 
-			std::cout << "# Flushed: " << _fileName << " << " << _header._totalFlushed << " + " << _nEntries << std::endl;
 			_header._totalFlushed += _nEntries;
 
 			// Go to beginning and write the header
@@ -354,6 +353,10 @@ namespace profiler {
 		{
 			flushBuffer(); // Flush all remaining events
 			_file.close(); // close the file only at the end.
+
+			if (_header._totalFlushed > 0 && !_writeFailed)
+				std::cout << "# Flushed: " << _fileName << ": "
+				          << _header._totalFlushed << " events" << std::endl;
 		}
 
 		void emplaceEvent(EventId id, EventValue value)
