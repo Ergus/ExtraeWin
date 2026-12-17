@@ -25,6 +25,7 @@
 #include <map>
 #include <functional>
 #include <string>
+#include <filesystem>
 
 
 // ============================================================
@@ -358,15 +359,26 @@ DEFINE_TEST(test_perf_io) {
 	INSTRUMENT_PERF("task-clock");
 }
 
-// INSTRUMENT_PERF: syscall tracepoint — unknown syscall name must throw profilerError
+// INSTRUMENT_PERF: an unknown syscall must throw profilerError; the message
+// tells an unknown name from an unreadable tracefs
 DEFINE_TEST(test_perf_syscall_unknown) {
 	INSTRUMENT_FUNCTION();
+#ifndef __linux__
+	return;
+#endif
+	bool readable = false;
+	for (const char *base : {"/sys/kernel/tracing", "/sys/kernel/debug/tracing"}) {
+		std::error_code ec;
+		const std::filesystem::directory_iterator it(std::string(base) + "/events/syscalls", ec);
+		readable = readable || !ec;
+	}
+	const std::string expected = readable ? "unknown syscall" : "tracefs is not readable";
+
 	try {
 		INSTRUMENT_PERF("syscall:this-syscall-does-not-exist");
-#ifndef __linux__
-		throw profiler::profilerError("INSTRUMENT_PERF: unknown syscall 'syscall:this-syscall-does-not-exist'");
-#endif
-	} catch (const profiler::profilerError &) {
+	} catch (const profiler::profilerError &e) {
+		if (std::string(e.what()).find(expected) == std::string::npos)
+			throw std::runtime_error(std::string("Unexpected message: ") + e.what());
 		return;
 	}
 	throw std::runtime_error("Expected profilerError for unknown syscall tracepoint");
