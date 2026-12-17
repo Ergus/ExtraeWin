@@ -1316,9 +1316,9 @@ namespace profiler {
    emitted on entry (must be != 0). The end event (value = 0) is emitted
    automatically when the scope exits. */
 #define INSTRUMENT_SCOPE(TAG, VALUE)                                                \
-	static const profiler::EventId PROFILER_CAT(__profiler_scope_id_,TAG) =                 \
+	static const profiler::EventId PROFILER_CAT(__profiler_scope_id_,TAG) =         \
 		profiler::registerEvent(#TAG, __FILE__, __LINE__);                          \
-	profiler::ProfilerGuard PROFILER_CAT(__profiler_guard_,TAG)(                           \
+	profiler::ProfilerGuard PROFILER_CAT(__profiler_guard_,TAG)(                    \
 		PROFILER_CAT(__profiler_scope_id_,TAG), VALUE);
 
 /** Emit a new value on the event opened by INSTRUMENT_SCOPE(TAG, ...).
@@ -1337,10 +1337,10 @@ namespace profiler {
    calling scope finalizes.
    This is intended to be called immediately after a function starts.
    The optional name is read once: it must be constant. */
-#define INSTRUMENT_FUNCTION(...)                                                      \
-	static const profiler::EventId __profiler_function_id =                           \
-		profiler::registerFunction(std::string_view(__VA_ARGS__), PROFILER_FUNC_NAME,          \
-			__func__, __FILE__, __LINE__);                                            \
+#define INSTRUMENT_FUNCTION(...)                                                    \
+	static const profiler::EventId __profiler_function_id =                         \
+		profiler::registerFunction(std::string_view(__VA_ARGS__),                   \
+			PROFILER_FUNC_NAME, __func__, __FILE__, __LINE__);                      \
 	profiler::ProfilerGuard __guard(__profiler_function_id, 1);
 
 
@@ -1381,10 +1381,10 @@ namespace profiler {
 		static_assert(profiler::detail::countArguments(__VA_ARGS__)                   \
 		              <= profiler::PerfCounter::maxGroupSize,                         \
 			"INSTRUMENT_PERF: at most 4 counters per call");                          \
-		thread_local static profiler::PerfCounter &                                   \
-			PROFILER_CAT(__profiler_perf_ctr_, __LINE__) =                                     \
-				profiler::Global::getInfoThread().getOrCreatePerfCounter({__VA_ARGS__}); \
-		PROFILER_CAT(__profiler_perf_ctr_, __LINE__).emitAll(profiler::Global::getInfoThread().eventsBuffer);                       \
+		thread_local static profiler::PerfCounter &__profiler_perf_counter =          \
+			profiler::Global::getInfoThread().getOrCreatePerfCounter({__VA_ARGS__});  \
+		__profiler_perf_counter.emitAll(                                              \
+			profiler::Global::getInfoThread().eventsBuffer);                          \
 	}
 #else
 #define INSTRUMENT_PERF(...)
