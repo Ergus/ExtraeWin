@@ -69,3 +69,11 @@ foreach(match ${matches})
         COMMAND $<TARGET_FILE:test_parser.x> "${CMAKE_MATCH_1}" $<TARGET_FILE:Parser.x>)
     set_tests_properties("${CMAKE_MATCH_1}" PROPERTIES FIXTURES_REQUIRED test_binaries_built)
 endforeach()
+
+add_test(NAME test_end_to_end
+    COMMAND ${CMAKE_COMMAND}
+            -DPROFILER=$<TARGET_FILE:tests_profiler.x>
+            -DPARSER=$<TARGET_FILE:Parser.x>
+            -DWORKDIR=${CMAKE_BINARY_DIR}/end_to_end
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/end_to_end.cmake)
+set_tests_properties(test_end_to_end PROPERTIES FIXTURES_REQUIRED test_binaries_built)
