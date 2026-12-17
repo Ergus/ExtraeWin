@@ -169,6 +169,10 @@ namespace {
 // Not anonymous: the statics must be shared by all translation units.
 namespace profiler::detail {
 
+	//! Number of arguments, at compile time
+	template <typename... T>
+	constexpr size_t countArguments(const T &...) { return sizeof...(T); }
+
 	//! Get nanoseconds since the trace begins for a given timePoint
 	inline uint64_t getNanoseconds()
 	{
@@ -1363,14 +1367,12 @@ namespace profiler {
 
     Only available on Linux. On other platforms this macro expands to nothing. */
 #ifdef __linux__
-#define PROFILER_NARGS(...) \
-	PROFILER_NARGS_I(__VA_ARGS__, 8, 7, 6, 5, 4, 3, 2, 1, 0)
-#define PROFILER_NARGS_I(_1,_2,_3,_4,_5,_6,_7,_8,N,...) N
 #define INSTRUMENT_PERF(...)                                                          \
 	{                                                                                 \
-		static_assert(sizeof(#__VA_ARGS__) > 1,                                       \
+		static_assert(profiler::detail::countArguments(__VA_ARGS__) >= 1,             \
 			"INSTRUMENT_PERF: at least one counter name is required");                \
-		static_assert(PROFILER_NARGS(__VA_ARGS__) <= 4,                               \
+		static_assert(profiler::detail::countArguments(__VA_ARGS__)                   \
+		              <= profiler::PerfCounter::maxGroupSize,                         \
 			"INSTRUMENT_PERF: at most 4 counters per call");                          \
 		thread_local static profiler::PerfCounter &                                   \
 			CAT(__profiler_perf_ctr_, __LINE__) =                                     \
