@@ -79,7 +79,11 @@ namespace {
 	{
 	}
 
+	#ifdef _MSC_VER
 	#define FUNC_NAME __FUNCSIG__
+	#else  // MinGW
+	#define FUNC_NAME __PRETTY_FUNCTION__
+	#endif
 }
 
 #elif defined(__linux__) || defined(__CYGWIN__)
