@@ -2,14 +2,11 @@
 
 #if PROFILER_ENABLED > 0
 
-#define SNDEBUG NDEBUG
-#undef NDEBUG
-
 #include <iostream>
 #include <string.h>
 #include <vector>
 #include <fstream>
-#include <cassert>
+#include <cstdlib>
 #include <chrono>
 #include <atomic>
 #include <mutex>
@@ -19,6 +16,23 @@
 #include <iomanip>
 #include <map>
 #include <shared_mutex>
+
+namespace profiler::detail {
+
+	[[noreturn]] inline void assertFailed(const char *condition, const char *file, int line)
+	{
+		std::cerr << "Profiler assertion failed: " << condition
+		          << " (" << file << ":" << line << ")" << std::endl;
+		std::abort();
+	}
+}
+
+// Always-on internal check, independent of NDEBUG.  <cassert> is not used:
+// forcing assert() on here would require toggling NDEBUG, which changes the
+// behavior of assert() in the including code.
+#define PROFILER_ASSERT(CONDITION)                                                  \
+	((CONDITION) ? static_cast<void>(0)                                             \
+	             : profiler::detail::assertFailed(#CONDITION, __FILE__, __LINE__))
 
 #if defined(WIN32) || defined(_WIN32) || defined(__WIN32) && !defined(__CYGWIN__)
 
@@ -94,7 +108,7 @@ namespace {
 	inline unsigned int getCPUId()
 	{
 		const int cpu = sched_getcpu();
-		assert(cpu >= 0);
+		PROFILER_ASSERT(cpu >= 0);
 		return cpu + 1;
 	}
 
@@ -331,7 +345,7 @@ namespace profiler {
 		{
 			// Reserve memory for the buffer.
 			_entries = (EventEntry *) malloc(_maxEntries * sizeof(EventEntry));
-			assert(_entries);
+			PROFILER_ASSERT(_entries);
 		}
 
 		~Buffer()
@@ -348,7 +362,7 @@ namespace profiler {
 			if (_nEntries > 1 && _entries[_nEntries - 2]._time > _entries[_nEntries - 1]._time)
 				throw profilerError("Registered event is not time consecutive: " + std::to_string(_nEntries - 1));
 
-			assert(_nEntries <= _maxEntries);
+			PROFILER_ASSERT(_nEntries <= _maxEntries);
 			if (_nEntries == _maxEntries)
 				flushBuffer();
 		}
@@ -364,7 +378,7 @@ namespace profiler {
 				if (_nEntries > 1 && _entries[_nEntries - 2]._time > _entries[_nEntries - 1]._time)
 					throw profilerError("Registered event is not time consecutive: " + std::to_string(_nEntries - 1));
 
-				assert(_nEntries <= _maxEntries);
+				PROFILER_ASSERT(_nEntries <= _maxEntries);
 				if (_nEntries == _maxEntries)
 					flushBuffer();
 			}
@@ -817,7 +831,7 @@ namespace profiler {
 		ProfilerGuard(EventId id, EventId value)
 			: _id(id)
 		{
-			assert(value != 0);
+			PROFILER_ASSERT(value != 0);
 			Global::getInfoThread().eventsBuffer.emplaceEvent(_id, value);
 		}
 
@@ -848,7 +862,7 @@ namespace profiler {
 
 				[[maybe_unused]] EventId wait_value
 					= registerName("Waiting", "", 0, infoGlobal.mutexID, waiting_value);
-				assert(waiting_value == wait_value);
+				PROFILER_ASSERT(waiting_value == wait_value);
 
 				registered.store(2); // Perform this always at the end if the initialization.
 			}
@@ -1266,7 +1280,7 @@ namespace profiler {
 		, eventsBuffer(infoGlobal._buffersSet.getThreadBuffer(_tid))
 		, _id(eventsBuffer._header._id)
 	{
-		assert(_tid == eventsBuffer._header._tid);
+		PROFILER_ASSERT(_tid == eventsBuffer._header._tid);
 		if (_id > 1)
 			eventsBuffer.emplaceEvent(infoGlobal.threadEventID, 1);
 	}
@@ -1386,7 +1400,7 @@ namespace profiler {
 
 //!@}
 
-#define NDEBUG SNDEBUG
+#undef PROFILER_ASSERT
 
 #else // PROFILER_ENABLED
 
