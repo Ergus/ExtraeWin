@@ -44,7 +44,13 @@ namespace profiler::detail {
 	             : profiler::detail::assertFailed(#CONDITION, __FILE__, __LINE__))
 
 #if defined(__x86_64__) || defined(_M_X64)
-#define PROFILER_TSC 1  // x86-64: the time-stamp counter can serve as the clock
+#define PROFILER_TSC 1      // x86-64: the time-stamp counter can serve as the clock
+#define PROFILER_COUNTER_NAME "TSC"
+#elif defined(__aarch64__)
+#define PROFILER_CNTVCT 1   // ARM64: the generic timer's virtual counter can
+#define PROFILER_COUNTER_NAME "CNTVCT"
+#else
+#define PROFILER_COUNTER_NAME "none"
 #endif
 
 // =======================  Windows ==================================
@@ -110,7 +116,7 @@ namespace profiler::detail {
 	}
 
 	//! True when the TSC runs at a fixed rate shared by all CPUs.
-	inline bool tscUsable()
+	inline bool counterUsable()
 	{
 		int regs[4];
 		__cpuid(regs, 0x80000000);
@@ -214,14 +220,14 @@ namespace profiler::detail {
 		#endif
 	}
 
-	/** True when the TSC runs at a fixed rate shared by all CPUs.
-		Linux uses it as its clock only then.  Elsewhere (ARM, Cygwin) the
-		file is absent or names another clock. */
-	inline bool tscUsable()
+	/** True when the hardware counter runs at a fixed rate shared by all CPUs.
+		Linux uses it as its clock only then: "tsc" on x86-64,
+		"arch_sys_counter" on ARM64.  Cygwin has no such file. */
+	inline bool counterUsable()
 	{
 		std::string source;
 		std::ifstream("/sys/devices/system/clocksource/clocksource0/current_clocksource") >> source;
-		return source == "tsc";
+		return source == "tsc" || source == "arch_sys_counter";
 	}
 
 	//! CPU id (from 1) for a TSC read.
@@ -253,34 +259,42 @@ namespace profiler::detail {
 			std::chrono::steady_clock::now().time_since_epoch()).count();
 	}
 
+	//! The hardware counter; ordered, so it is not read before earlier work completes.
 	inline uint64_t rawTicks()
 	{
-#ifdef PROFILER_TSC
+#if defined(PROFILER_TSC)
 		unsigned aux;
 		return __rdtscp(&aux);
+#elif defined(PROFILER_CNTVCT)
+		uint64_t ticks;
+		asm volatile("isb\n\tmrs %0, cntvct_el0" : "=r"(ticks) :: "memory");
+		return ticks;
 #else
 		return 0;
 #endif
 	}
 
-	// Event times are ticks since this origin: TSC ticks when usable,
-	// otherwise steady_clock ns.  Inline variables defined before infoGlobal
-	// are initialized before it, so before any event.
-	inline const bool useTsc = tscUsable();
-	inline const uint64_t originTicks = useTsc ? rawTicks() : 0;
+	// Event times are ticks since this origin: hardware counter ticks when
+	// usable, otherwise steady_clock ns.  Inline variables defined before
+	// infoGlobal are initialized before it, so before any event.
+	inline const bool useCounter = counterUsable();
+	inline const uint64_t originTicks = useCounter ? rawTicks() : 0;
 	inline const uint64_t originNs = steadyNs();
 
 	//! Ticks since the origin, and the current CPU (from 1), read together.
 	inline uint64_t now(uint16_t &core)
 	{
+		if (useCounter) {
 #ifdef PROFILER_TSC
-		if (useTsc) {
 			unsigned aux;
 			const uint64_t ticks = __rdtscp(&aux);
 			core = static_cast<uint16_t>(tscCpu(aux));
 			return ticks - originTicks;
-		}
+#else
+			core = static_cast<uint16_t>(getCPUId());
+			return rawTicks() - originTicks;
 #endif
+		}
 		core = static_cast<uint16_t>(getCPUId());
 		return steadyNs() - originNs;
 	}
@@ -288,7 +302,7 @@ namespace profiler::detail {
 	//! Ticks and nanoseconds since the origin, for the same moment.
 	inline void anchor(uint64_t &ticks, uint64_t &ns)
 	{
-		if (!useTsc) {
+		if (!useCounter) {
 			ticks = ns = steadyNs() - originNs;
 			return;
 		}
@@ -878,7 +892,7 @@ namespace profiler {
 			_namesSet.createPCF(traceDirectory);
 
 			std::cout << "# Profiler TraceDir: " << traceDirectory
-			          << " (clock: " << (detail::useTsc ? "TSC" : "steady_clock") << ")" << std::endl;
+			          << " (clock: " << (!detail::useCounter ? "steady_clock" : PROFILER_COUNTER_NAME) << ")" << std::endl;
 		}
 
 		static Global & getInfoGlobal()

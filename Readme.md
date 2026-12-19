@@ -282,17 +282,23 @@ Event record limits
 Each event is a 16-byte record: 48-bit timestamp, 16-bit event ID, 16-bit
 core, 48-bit value.
 
-Timestamps are clock ticks. On x86-64 the profiler reads the CPU's time-stamp
-counter (`rdtscp`) when it runs at a fixed rate shared by all CPUs: on Linux
-the kernel's clock source must be `tsc`; on Windows the CPU must report an
-invariant TSC. Otherwise, for example on ARM64 or Cygwin, it uses
+Timestamps are clock ticks of a hardware counter with a fixed rate shared by
+all CPUs, when one is usable:
+
+- x86-64: the time-stamp counter (`rdtscp`). On Linux the kernel's clock
+  source must be `tsc`; on Windows the CPU must report an invariant TSC.
+- ARM64 Linux: the generic timer's virtual counter (`cntvct_el0`), when the
+  kernel's clock source is `arch_sys_counter`. Its rate, and so the time
+  resolution, depends on the chip.
+
+Otherwise, for example on Cygwin, the profiler uses
 `std::chrono::steady_clock`, in nanoseconds. Each trace file's header pairs
 the ticks of its last flush with nanoseconds, and `Parser.x` converts every
 timestamp to nanoseconds with the rate of the file that spans the longest
 time. The profiler prints the clock it used at exit.
 
 - Timestamps saturate at 2^48 - 1 ticks: about 27 hours with a 2.9 GHz
-  time-stamp counter, about 78 hours with `steady_clock`.
+  time-stamp counter, about 78 hours at 1 GHz or with `steady_clock`.
 - Values saturate at 2^48 - 1.
 
 The first overflow of each field prints a warning to `stderr`; later ones
