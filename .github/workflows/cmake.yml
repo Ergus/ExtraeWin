@@ -42,7 +42,7 @@ jobs:
         run: ctest -C ${{ env.BUILD_TYPE }} --output-on-failure
 
   linux-musl:
-    name: Linux / x86-64 / GCC (Alpine, musl)
+    name: Linux / x86-64 / GCC / Alpine (musl)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     container:
@@ -71,7 +71,7 @@ jobs:
         run: ctest -C ${{ env.BUILD_TYPE }} --output-on-failure
 
   windows:
-    name: Windows / ${{ matrix.name }}
+    name: Windows / ${{ matrix.arch }} / ${{ matrix.compiler }}${{ matrix.platform && format(' / {0}', matrix.platform) || '' }}
     runs-on: ${{ matrix.os || 'windows-latest' }}
     timeout-minutes: 15
     env:
@@ -82,22 +82,28 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: MSVC
+          - arch: x86-64
+            compiler: MSVC
             toolchain: msvc
             shell: pwsh
 
-          - name: MSVC ARM64
+          - arch: ARM64
+            compiler: MSVC
             os: windows-11-arm
             toolchain: msvc
             shell: pwsh
             cmake_args: -A ARM64
 
-          - name: Cygwin / GCC
+          - arch: x86-64
+            compiler: GCC
+            platform: Cygwin
             toolchain: cygwin
             shell: C:\cygwin\bin\bash.exe --login -eo pipefail -o igncr '{0}'
 
           # Native Windows toolchain (MinGW-w64).
-          - name: MSYS2 UCRT64 / GCC
+          - arch: x86-64
+            compiler: GCC
+            platform: MSYS2 UCRT64
             toolchain: msys2
             shell: msys2 {0}
             msystem: UCRT64
@@ -105,7 +111,9 @@ jobs:
             cmake_args: -G Ninja
 
           # Cygwin-based toolchain.
-          - name: MSYS2 MSYS / GCC
+          - arch: x86-64
+            compiler: GCC
+            platform: MSYS2 MSYS
             toolchain: msys2
             shell: msys2 {0}
             msystem: MSYS
@@ -153,7 +161,7 @@ jobs:
         run: ctest -C ${{ env.BUILD_TYPE }} --output-on-failure
 
   coverage:
-    name: Coverage / Linux x86-64 / GCC
+    name: Coverage / Linux / x86-64 / GCC
     needs: [linux, linux-musl, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
