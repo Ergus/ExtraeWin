@@ -102,7 +102,13 @@ event when the enclosing scope exits (RAII). If `name` is omitted the compiler
 provided function signature is used (`__PRETTY_FUNCTION__` on GCC/Clang,
 `__FUNCSIG__` on MSVC).
 
-Use it once per scope.
+Use it once per function, at its top. Its variables have fixed names, so a
+second use in a nested block or in a lambda hides the first one, which
+`-Wshadow` and MSVC's `/W4` report. Use `INSTRUMENT_SCOPE` there instead.
+
+In a lambda, pass a `name`. Without one, two lambdas with the same parameters
+in one function get the same signature on GCC and Clang, so they share one
+event, and the second one throws a `profilerError` at its first call.
 
 ```cpp
 void myFunction() {
@@ -112,6 +118,10 @@ void myFunction() {
 
 void otherFunction() {
     INSTRUMENT_FUNCTION("myFunc");  // custom name
+    auto read = [](int column) {
+        INSTRUMENT_SCOPE(read_column, 1 + column);  // not INSTRUMENT_FUNCTION
+        ...
+    };
     ...
 }
 ```
@@ -169,6 +179,10 @@ program is the same event.
 INSTRUMENT_EVENT("queue_length", queue.size());
 ```
 
+Value 0 is recorded, but Paraver treats it as "no value", the same as the end
+of an event: in its usual views a 0 looks like no event at all. When zeros
+matter, offset or skip them at the call site.
+
 ### `INSTRUMENT_PERF(name[, name...])` *(Linux only)*
 
 Reads one to four Linux performance counters and emits each value as a
@@ -189,6 +203,9 @@ INSTRUMENT_PERF("cpu-cycles", "instructions");
 doWork();
 INSTRUMENT_PERF("cpu-cycles", "instructions");  // totals after doWork()
 ```
+
+The first readings can be 0, for example `page-faults` before any fault;
+Paraver shows them as "no value", as described for `INSTRUMENT_EVENT`.
 
 Within a thread, calls with the same set of names share one group. A counter
 can belong to only one group per thread: use the same combination of names
