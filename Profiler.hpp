@@ -1407,26 +1407,26 @@ namespace profiler {
 
 /** Shared body of the *_UPDATE macros: emit VALUE on event ID; name it on first use. */
 #define PROFILER_UPDATE(ID, VALUE, ...)                                             \
-	{                                                                               \
-		const profiler::EventValue __profiler_value = VALUE;                        \
-		[[maybe_unused]] static const profiler::EventId __profiler_registered =     \
+	do {                                                                            \
+		const profiler::EventValue profiler_value = VALUE;                          \
+		[[maybe_unused]] static const profiler::EventId profiler_registered =       \
 			profiler::registerValue(std::string(__VA_ARGS__), __FILE__, __LINE__,   \
-				ID, static_cast<profiler::EventId>(__profiler_value));              \
+				ID, static_cast<profiler::EventId>(profiler_value));                \
 		profiler::Global::getInfoThread().eventsBuffer.emplaceEvent(              \
-			ID, __profiler_value);                                                  \
-	}
+			ID, profiler_value);                                                    \
+	} while (0)
 
 /** Emit VALUE on the event called NAME.
 
    NAME is a constant string, read once; the same name anywhere in the
    program is the same event.  VALUE is read on every call. */
 #define INSTRUMENT_EVENT(NAME, VALUE)                                               \
-	{                                                                               \
-		static const profiler::EventId __profiler_event_id =                        \
+	do {                                                                            \
+		static const profiler::EventId profiler_event_id =                          \
 			profiler::registerEvent(NAME, __FILE__, __LINE__);                      \
 		profiler::Global::getInfoThread().eventsBuffer.emplaceEvent(              \
-			__profiler_event_id, VALUE);                                            \
-	}
+			profiler_event_id, VALUE);                                              \
+	} while (0)
 
 /** Instrument a named scope.
 
@@ -1435,10 +1435,10 @@ namespace profiler {
    emitted on entry (must be != 0). The end event (value = 0) is emitted
    automatically when the scope exits. */
 #define INSTRUMENT_SCOPE(TAG, VALUE)                                                \
-	static const profiler::EventId PROFILER_CAT(__profiler_scope_id_,TAG) =         \
+	static const profiler::EventId PROFILER_CAT(profiler_scope_id_,TAG) =           \
 		profiler::registerEvent(#TAG, __FILE__, __LINE__);                          \
-	profiler::ProfilerGuard PROFILER_CAT(__profiler_guard_,TAG)(                    \
-		PROFILER_CAT(__profiler_scope_id_,TAG), VALUE);
+	profiler::ProfilerGuard PROFILER_CAT(profiler_guard_,TAG)(                      \
+		PROFILER_CAT(profiler_scope_id_,TAG), VALUE)
 
 /** Emit a new value on the event opened by INSTRUMENT_SCOPE(TAG, ...).
 
@@ -1447,34 +1447,34 @@ namespace profiler {
    An optional constant string names the first value emitted; otherwise
    __FILE__:__LINE__ is used. */
 #define INSTRUMENT_SCOPE_UPDATE(TAG, VALUE, ...)                                    \
-	PROFILER_UPDATE(PROFILER_CAT(__profiler_scope_id_,TAG), VALUE, __VA_ARGS__)
+	PROFILER_UPDATE(PROFILER_CAT(profiler_scope_id_,TAG), VALUE, __VA_ARGS__)
 
 /** Main macro to instrument functions.
 
-   This macro creates a new event value = 1 for the __profiler_function_id event.
+   This macro creates a new event value = 1 for the profiler_function_id event.
    The event start is emitted when the macro is called and extend until the
    calling scope finalizes.
    This is intended to be called immediately after a function starts.
    The optional name is read once: it must be constant. */
 #define INSTRUMENT_FUNCTION(...)                                                    \
-	static const profiler::EventId __profiler_function_id =                         \
+	static const profiler::EventId profiler_function_id =                           \
 		profiler::registerFunction(std::string_view(__VA_ARGS__),                   \
 			PROFILER_FUNC_NAME, __func__, __FILE__, __LINE__);                      \
-	profiler::ProfilerGuard __guard(__profiler_function_id, 1);
+	profiler::ProfilerGuard profiler_function_guard(profiler_function_id, 1)
 
 
 /** Emit a new value on the event opened by INSTRUMENT_FUNCTION.
 
 	Must be called in a scope already instrumented by INSTRUMENT_FUNCTION —
-	it references __profiler_function_id which that macro declares. A missing
+	it references profiler_function_id which that macro declares. A missing
 	INSTRUMENT_FUNCTION will produce a compiler error:
-	  "undeclared identifier '__profiler_function_id'"
+	  "undeclared identifier 'profiler_function_id'"
 	An optional constant string names the first value emitted; otherwise
 	__FILE__:__LINE__ is used.
 	@param VALUE the numeric value for the event (must be != 0 and != 1);
 	it is read on every call. */
 #define INSTRUMENT_FUNCTION_UPDATE(VALUE, ...)                                      \
-	PROFILER_UPDATE(__profiler_function_id, VALUE, __VA_ARGS__)
+	PROFILER_UPDATE(profiler_function_id, VALUE, __VA_ARGS__)
 
 /** Emit one or more hardware/software performance counter values.
 
@@ -1494,19 +1494,19 @@ namespace profiler {
     Only available on Linux. On other platforms this macro expands to nothing. */
 #ifdef __linux__
 #define INSTRUMENT_PERF(...)                                                          \
-	{                                                                                 \
+	do {                                                                              \
 		static_assert(profiler::detail::countArguments(__VA_ARGS__) >= 1,             \
 			"INSTRUMENT_PERF: at least one counter name is required");                \
 		static_assert(profiler::detail::countArguments(__VA_ARGS__)                   \
 		              <= profiler::PerfCounter::maxGroupSize,                         \
 			"INSTRUMENT_PERF: at most 4 counters per call");                          \
-		thread_local static profiler::PerfCounter &__profiler_perf_counter =          \
+		thread_local static profiler::PerfCounter &profiler_perf_counter =            \
 			profiler::Global::getInfoThread().getOrCreatePerfCounter({__VA_ARGS__});  \
-		__profiler_perf_counter.emitAll(                                              \
+		profiler_perf_counter.emitAll(                                                \
 			profiler::Global::getInfoThread().eventsBuffer);                          \
-	}
+	} while (0)
 #else
-#define INSTRUMENT_PERF(...)
+#define INSTRUMENT_PERF(...) do {} while (0)
 #endif
 
 //!@}
@@ -1517,12 +1517,13 @@ namespace profiler {
 
 #include <mutex>
 
-#define INSTRUMENT_EVENT(...)
-#define INSTRUMENT_SCOPE(...)
-#define INSTRUMENT_SCOPE_UPDATE(...)
-#define INSTRUMENT_FUNCTION(...)
-#define INSTRUMENT_FUNCTION_UPDATE(...)
-#define INSTRUMENT_PERF(...)
+// Each use still needs its ';', so no empty statement is left behind.
+#define INSTRUMENT_EVENT(...) do {} while (0)
+#define INSTRUMENT_SCOPE(...) static_assert(true, "")
+#define INSTRUMENT_SCOPE_UPDATE(...) do {} while (0)
+#define INSTRUMENT_FUNCTION(...) static_assert(true, "")
+#define INSTRUMENT_FUNCTION_UPDATE(...) do {} while (0)
+#define INSTRUMENT_PERF(...) do {} while (0)
 
 namespace profiler {
 	using mutex = std::mutex;
