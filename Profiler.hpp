@@ -43,6 +43,11 @@ namespace profiler::detail {
 	((CONDITION) ? static_cast<void>(0)                                             \
 	             : profiler::detail::assertFailed(#CONDITION, __FILE__, __LINE__))
 
+#if defined(__x86_64__) || defined(_M_X64)
+#define PROFILER_TSC 1  // x86-64: the time-stamp counter can serve as the clock
+#endif
+
+// =======================  Windows ==================================
 #if (defined(WIN32) || defined(_WIN32) || defined(__WIN32)) && !defined(__CYGWIN__)
 
 #ifndef NOMINMAX
@@ -51,6 +56,11 @@ namespace profiler::detail {
 #include <windows.h>
 #include <processthreadsapi.h>
 #include <winbase.h>
+
+#ifndef PROFILER_TSC
+#error "Profiler.hpp supports Windows on x86-64 only"
+#endif
+#include <intrin.h>
 
 namespace profiler::detail {
 	inline int getNumberOfCores() {
@@ -99,6 +109,23 @@ namespace profiler::detail {
 	{
 	}
 
+	//! True when the TSC runs at a fixed rate shared by all CPUs.
+	inline bool tscUsable()
+	{
+		int regs[4];
+		__cpuid(regs, 0x80000000);
+		if (static_cast<unsigned>(regs[0]) < 0x80000007)
+			return false;
+		__cpuid(regs, 0x80000007);
+		return regs[3] & (1 << 8);  // invariant TSC
+	}
+
+	//! CPU id (from 1) for a TSC read.  What Windows stores in aux is unknown.
+	inline unsigned tscCpu(unsigned)
+	{
+		return getCPUId();
+	}
+
 	#ifdef _MSC_VER
 	#define PROFILER_FUNC_NAME __FUNCSIG__
 	#else  // MinGW
@@ -106,6 +133,7 @@ namespace profiler::detail {
 	#endif
 }
 
+// =======================  Linux ===================================
 #elif defined(__linux__) || defined(__CYGWIN__)
 
 #include <unistd.h>
@@ -123,6 +151,10 @@ namespace profiler::detail {
 
 #ifdef __CYGWIN__
 extern "C" int sched_getcpu(void);  // <sched.h> hides it without _GNU_SOURCE
+#endif
+
+#ifdef PROFILER_TSC
+#include <x86intrin.h>
 #endif
 
 #ifdef _PSTL_PAR_BACKEND_TBB // This macro is defined in gcc libraries
@@ -182,6 +214,22 @@ namespace profiler::detail {
 		#endif
 	}
 
+	/** True when the TSC runs at a fixed rate shared by all CPUs.
+		Linux uses it as its clock only then.  Elsewhere (ARM, Cygwin) the
+		file is absent or names another clock. */
+	inline bool tscUsable()
+	{
+		std::string source;
+		std::ifstream("/sys/devices/system/clocksource/clocksource0/current_clocksource") >> source;
+		return source == "tsc";
+	}
+
+	//! CPU id (from 1) for a TSC read.
+	inline unsigned tscCpu(unsigned aux)
+	{
+		return (aux & 0xfff) + 1;  // Linux: aux = node << 12 | cpu
+	}
+
 	#define PROFILER_FUNC_NAME __PRETTY_FUNCTION__
 
 }
@@ -199,19 +247,57 @@ namespace profiler::detail {
 	template <typename... T>
 	constexpr size_t countArguments(const T &...) { return sizeof...(T); }
 
-	//! Get nanoseconds since the trace begins for a given timePoint
-	inline uint64_t getNanoseconds()
+	inline uint64_t steadyNs()
 	{
-		// Store the very first time we enter this function and then return the
-		// number of nanoseconds AFTER this first call.
-		static const std::chrono::steady_clock::time_point begin
-			= std::chrono::steady_clock::now();
-
 		return std::chrono::duration_cast<std::chrono::nanoseconds>(
-			std::chrono::steady_clock::now() - begin).count();
+			std::chrono::steady_clock::now().time_since_epoch()).count();
 	}
 
+	inline uint64_t rawTicks()
+	{
+#ifdef PROFILER_TSC
+		unsigned aux;
+		return __rdtscp(&aux);
+#else
+		return 0;
+#endif
+	}
 
+	// Event times are ticks since this origin: TSC ticks when usable,
+	// otherwise steady_clock ns.  Inline variables defined before infoGlobal
+	// are initialized before it, so before any event.
+	inline const bool useTsc = tscUsable();
+	inline const uint64_t originTicks = useTsc ? rawTicks() : 0;
+	inline const uint64_t originNs = steadyNs();
+
+	//! Ticks since the origin, and the current CPU (from 1), read together.
+	inline uint64_t now(uint16_t &core)
+	{
+#ifdef PROFILER_TSC
+		if (useTsc) {
+			unsigned aux;
+			const uint64_t ticks = __rdtscp(&aux);
+			core = static_cast<uint16_t>(tscCpu(aux));
+			return ticks - originTicks;
+		}
+#endif
+		core = static_cast<uint16_t>(getCPUId());
+		return steadyNs() - originNs;
+	}
+
+	//! Ticks and nanoseconds since the origin, for the same moment.
+	inline void anchor(uint64_t &ticks, uint64_t &ns)
+	{
+		if (!useTsc) {
+			ticks = ns = steadyNs() - originNs;
+			return;
+		}
+		// The ns read sits between two tick reads: use their midpoint.
+		const uint64_t before = rawTicks();
+		ns = steadyNs() - originNs;
+		const uint64_t after = rawTicks();
+		ticks = before + (after - before) / 2 - originTicks;
+	}
 }
 
 namespace profiler {
@@ -239,7 +325,8 @@ namespace profiler {
 		}
 	};
 
-	inline constexpr uint64_t maxEventTime = (uint64_t{1} << 48) - 1;  // ns, ~78 hours
+	// Clock ticks: ~27 hours of TSC at 2.9 GHz, ~78 hours of steady_clock ns.
+	inline constexpr uint64_t maxEventTime = (uint64_t{1} << 48) - 1;
 
 	/** Buffer class to store the events.
 
@@ -258,6 +345,8 @@ namespace profiler {
 			uint32_t _totalFlushed {0};
 			const uint64_t _tid;
 			uint64_t _startGTime;    /**< Start global time >*/
+			uint64_t _endTicks {0};  /**< Anchor taken at the last flush: ticks */
+			uint64_t _endNs {0};     /**< and nanoseconds at the same moment */
 
 			TraceHeader(uint32_t id, uint64_t tid, uint64_t startGTime)
 				: _id(id), _tid(tid), _startGTime(startGTime)
@@ -308,6 +397,7 @@ namespace profiler {
 
 		static_assert(sizeof(EventEntry) == 16 && alignof(EventEntry) == 8,
 		              "EventEntry must be 16 bytes, 8-byte aligned, without padding");
+		static_assert(sizeof(TraceHeader) == 40, "TraceHeader must be 40 bytes, without padding");
 
 		/** Maximum size for the buffers = 1Mb */
 		static constexpr size_t _maxEntries = ( bSize + sizeof(EventEntry) - 1 ) / sizeof(EventEntry);
@@ -335,6 +425,7 @@ namespace profiler {
 			}
 
 			_header._totalFlushed += _nEntries;
+			detail::anchor(_header._endTicks, _header._endNs);
 
 			// Go to beginning and write the header
 			_file.seekp(0, std::ios_base::beg);
@@ -390,13 +481,15 @@ namespace profiler {
 
 		void emplaceEvent(EventId id, EventValue value)
 		{
-			push(id, value, detail::getNanoseconds(), static_cast<uint16_t>(detail::getCPUId()));
+			uint16_t core;
+			const uint64_t time = detail::now(core);
+			push(id, value, time, core);
 		}
 
 		void emplaceMultipleEvents(const std::pair<EventId, EventValue> *events, size_t count)
 		{
-			const uint64_t t    = detail::getNanoseconds();
-			const uint16_t core = static_cast<uint16_t>(detail::getCPUId());
+			uint16_t core;
+			const uint64_t t = detail::now(core);
 			for (size_t i = 0; i < count; ++i)
 				push(events[i].first, events[i].second, t, core);
 		}
@@ -784,7 +877,8 @@ namespace profiler {
 
 			_namesSet.createPCF(traceDirectory);
 
-			std::cout << "# Profiler TraceDir: " << traceDirectory << std::endl;
+			std::cout << "# Profiler TraceDir: " << traceDirectory
+			          << " (clock: " << (detail::useTsc ? "TSC" : "steady_clock") << ")" << std::endl;
 		}
 
 		static Global & getInfoGlobal()

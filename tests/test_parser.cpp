@@ -38,7 +38,10 @@ struct TraceHeader {
 	uint32_t _nentries;
 	uint64_t _tid;
 	uint64_t _startGTime;
+	uint64_t _endTicks;
+	uint64_t _endNs;
 };
+static_assert(sizeof(TraceHeader) == 40, "TraceHeader must match Parser.cpp");
 
 struct EventEntry {
 	uint64_t _time  : 48;
@@ -58,13 +61,17 @@ static void writeTraceFile(
 	uint32_t id,
 	uint64_t tid,
 	uint64_t startGTime,
-	const std::vector<EventEntry> &events)
+	const std::vector<EventEntry> &events,
+	uint64_t endTicks = 0, uint64_t endNs = 0)  // default anchor: 1 tick = 1 ns
 {
 	std::ofstream f(path, std::ios::binary);
 	if (!f)
 		throw std::runtime_error("Cannot open for writing: " + path.string());
 
-	TraceHeader hdr{id, static_cast<uint32_t>(events.size()), tid, startGTime};
+	if (endTicks == 0 && !events.empty())
+		endTicks = endNs = events.back()._time;
+
+	TraceHeader hdr{id, static_cast<uint32_t>(events.size()), tid, startGTime, endTicks, endNs};
 	f.write(reinterpret_cast<const char *>(&hdr), sizeof(hdr));
 
 	if (!events.empty())
@@ -308,6 +315,29 @@ DEFINE_TEST(test_bad_arguments)
 	assert(runParser(gParserPath, tmp.path / "file") != 0);
 
 	assert(runParser(gParserPath, "") != 0);
+}
+
+/** Ticks are converted with the rate of the file whose anchor spans longest. */
+DEFINE_TEST(test_tick_conversion)
+{
+	TempDir tmp;
+
+	// 2 ns per tick, anchor at 1000 ticks.
+	writeTraceFile(tmp.path / "t1.bin", 1, 1001, 1000000000ULL,
+	               {{100, 1, 0, 1}, {300, 1, 0, 0}}, 1000, 2000);
+	// Shorter anchor with a slightly different rate: must not be used.
+	writeTraceFile(tmp.path / "t2.bin", 2, 1002, 1000000000ULL,
+	               {{200, 2, 1, 1}, {400, 2, 1, 0}}, 500, 1003);
+
+	assert(runParser(gParserPath, tmp.path) == 0);
+
+	const std::vector<std::string> lines = readPRV(tmp.path);
+	assert(lines.size() == 5);
+	assert(lines[0].find(":800_ns:") != std::string::npos);
+	assert(lines[1] == "2:0:1:1:1:200:1:1");
+	assert(lines[2] == "2:1:1:1:2:400:2:1");
+	assert(lines[3] == "2:0:1:1:1:600:1:0");
+	assert(lines[4] == "2:1:1:1:2:800:2:0");
 }
 
 /** Non-monotonic timestamps in a trace file must cause the parser to fail. */

@@ -25,6 +25,7 @@
 #include <fstream>
 #include <iomanip>
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <limits>
 #include <queue>
@@ -122,7 +123,10 @@ public:
 		uint32_t _nentries;
 		uint64_t _tid;
 		uint64_t _startGTime;
+		uint64_t _endTicks;  // anchor at the last flush: ticks
+		uint64_t _endNs;     // and nanoseconds at the same moment
 	};
+	static_assert(sizeof(TraceHeader) == 40, "TraceHeader must match Profiler.hpp");
 
 	//! Event record matching the layout written by Profiler.hpp
 	struct EventEntry {
@@ -195,6 +199,12 @@ public:
 
 class ParsedTraces {
 	std::vector<TraceFile> _traceMap;
+	double _nsPerTick = 1.0;
+
+	uint64_t toNs(uint64_t ticks) const
+	{
+		return static_cast<uint64_t>(std::llround(static_cast<double>(ticks) * _nsPerTick));
+	}
 
 	/** One slot in the k-way merge heap.
 	    Carries a pointer into the mmap'd event array of one file plus the
@@ -232,6 +242,16 @@ public:
 		if (std::all_of(_traceMap.begin(), _traceMap.end(),
 		                [](const TraceFile &tf) { return tf._header->_nentries == 0; }))
 			throw std::runtime_error("No events found in: " + dirPath.string());
+
+		// All files share one tick rate: take it from the longest anchor span,
+		// the most precise one, so every file is converted alike.
+		const TraceFile &longest = *std::max_element(_traceMap.begin(), _traceMap.end(),
+			[](const TraceFile &a, const TraceFile &b) {
+				return a._header->_endTicks < b._header->_endTicks;
+			});
+		if (longest._header->_endTicks > 0)
+			_nsPerTick = static_cast<double>(longest._header->_endNs)
+			           / static_cast<double>(longest._header->_endTicks);
 	}
 
 	friend std::ostream& operator<<(std::ostream& os, const ParsedTraces& in)
@@ -255,7 +275,7 @@ public:
 		const time_t localTime = static_cast<time_t>(startGTime);
 		os << "#Paraver "
 		   << std::put_time(std::localtime(&localTime), "(%d/%m/%Y at %H:%M):")
-		   << lastTime << "_ns:1("
+		   << in.toNs(lastTime) << "_ns:1("
 		   << maxCore << "):1:1("
 		   << in._traceMap.size() << ":1)\n";
 
@@ -275,7 +295,7 @@ public:
 			const TraceFile::EventEntry &e = *top._current;
 			// Format: 2:cpu:appl:task:thread:time:event:value
 			os << "2:" << e._core << ":1:1:" << top._thread << ":"
-			   << e._time << ":" << e._id << ":" << e._value << "\n";
+			   << in.toNs(e._time) << ":" << e._id << ":" << e._value << "\n";
 
 			++top._current;
 			if (top._current != top._end)
