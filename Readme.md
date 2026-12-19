@@ -29,7 +29,7 @@ A C++17 compiler is required.
 | Platform | Toolchain | `INSTRUMENT_PERF` |
 |---|---|---|
 | GNU/Linux (x86-64 and ARM64, glibc and musl) | GCC, Clang | Yes |
-| Windows | MSVC | No |
+| Windows (x86-64 and ARM64) | MSVC | No |
 | Windows with MSYS2 UCRT64 | GCC (MinGW-w64) | No |
 | Windows with Cygwin or MSYS2 MSYS | GCC | No |
 
@@ -287,9 +287,9 @@ all CPUs, when one is usable:
 
 - x86-64: the time-stamp counter (`rdtscp`). On Linux the kernel's clock
   source must be `tsc`; on Windows the CPU must report an invariant TSC.
-- ARM64 Linux: the generic timer's virtual counter (`cntvct_el0`), when the
-  kernel's clock source is `arch_sys_counter`. Its rate, and so the time
-  resolution, depends on the chip.
+- ARM64: the generic timer's virtual counter (`cntvct_el0`). On Linux the
+  kernel's clock source must be `arch_sys_counter`; on Windows it is always
+  used. Its rate, and so the time resolution, depends on the chip.
 
 Otherwise, for example on Cygwin, the profiler uses
 `std::chrono::steady_clock`, in nanoseconds. Each trace file's header pairs

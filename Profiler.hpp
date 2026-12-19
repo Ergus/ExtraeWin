@@ -47,7 +47,7 @@ namespace profiler::detail {
 // counter, 2 = ARM64 generic timer virtual counter, 0 = none.
 #if defined(__x86_64__) || defined(_M_X64)
 #define PROFILER_COUNTER 1
-#elif defined(__aarch64__)
+#elif defined(__aarch64__) || defined(_M_ARM64)
 #define PROFILER_COUNTER 2
 #else
 #define PROFILER_COUNTER 0
@@ -63,8 +63,8 @@ namespace profiler::detail {
 #include <processthreadsapi.h>
 #include <winbase.h>
 
-#if PROFILER_COUNTER != 1
-#error "Profiler.hpp supports Windows on x86-64 only"
+#if PROFILER_COUNTER == 0
+#error "Profiler.hpp supports Windows on x86-64 and ARM64 only"
 #endif
 #include <intrin.h>
 
@@ -115,15 +115,19 @@ namespace profiler::detail {
 	{
 	}
 
-	//! True when the TSC runs at a fixed rate shared by all CPUs.
+	//! True when the hardware counter runs at a fixed rate shared by all CPUs.
 	inline bool counterUsable()
 	{
+#if PROFILER_COUNTER == 1
 		int regs[4];
 		__cpuid(regs, 0x80000000);
 		if (static_cast<unsigned>(regs[0]) < 0x80000007)
 			return false;
 		__cpuid(regs, 0x80000007);
 		return regs[3] & (1 << 8);  // invariant TSC
+#else
+		return true;  // ARM64: fixed rate, shared by all cores, by architecture
+#endif
 	}
 
 	//! CPU id (from 1) for a TSC read.  What Windows stores in aux is unknown.
@@ -265,6 +269,9 @@ namespace profiler::detail {
 #if PROFILER_COUNTER == 1
 		unsigned aux;
 		return __rdtscp(&aux);
+#elif PROFILER_COUNTER == 2 && defined(_MSC_VER)
+		__isb(_ARM64_BARRIER_SY);  // no inline assembly on MSVC ARM64
+		return _ReadStatusReg(ARM64_CNTVCT);
 #elif PROFILER_COUNTER == 2
 		uint64_t ticks;
 		asm volatile("isb\n\tmrs %0, cntvct_el0" : "=r"(ticks) :: "memory");
