@@ -72,7 +72,7 @@ jobs:
 
   windows:
     name: Windows / ${{ matrix.name }}
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os || 'windows-latest' }}
     timeout-minutes: 15
     env:
       # Used by Cygwin: a login shell that stays in the workspace, without the Windows PATH.
@@ -85,6 +85,12 @@ jobs:
           - name: MSVC
             toolchain: msvc
             shell: pwsh
+
+          - name: MSVC ARM64
+            os: windows-11-arm
+            toolchain: msvc
+            shell: pwsh
+            cmake_args: -A ARM64
 
           - name: Cygwin / GCC
             toolchain: cygwin
