@@ -43,14 +43,14 @@ namespace profiler::detail {
 	((CONDITION) ? static_cast<void>(0)                                             \
 	             : profiler::detail::assertFailed(#CONDITION, __FILE__, __LINE__))
 
+// Hardware counter that can serve as the clock: 1 = x86-64 time-stamp
+// counter, 2 = ARM64 generic timer virtual counter, 0 = none.
 #if defined(__x86_64__) || defined(_M_X64)
-#define PROFILER_TSC 1      // x86-64: the time-stamp counter can serve as the clock
-#define PROFILER_COUNTER_NAME "TSC"
+#define PROFILER_COUNTER 1
 #elif defined(__aarch64__)
-#define PROFILER_CNTVCT 1   // ARM64: the generic timer's virtual counter can
-#define PROFILER_COUNTER_NAME "CNTVCT"
+#define PROFILER_COUNTER 2
 #else
-#define PROFILER_COUNTER_NAME "none"
+#define PROFILER_COUNTER 0
 #endif
 
 // =======================  Windows ==================================
@@ -63,7 +63,7 @@ namespace profiler::detail {
 #include <processthreadsapi.h>
 #include <winbase.h>
 
-#ifndef PROFILER_TSC
+#if PROFILER_COUNTER != 1
 #error "Profiler.hpp supports Windows on x86-64 only"
 #endif
 #include <intrin.h>
@@ -159,7 +159,7 @@ namespace profiler::detail {
 extern "C" int sched_getcpu(void);  // <sched.h> hides it without _GNU_SOURCE
 #endif
 
-#ifdef PROFILER_TSC
+#if PROFILER_COUNTER == 1
 #include <x86intrin.h>
 #endif
 
@@ -262,10 +262,10 @@ namespace profiler::detail {
 	//! The hardware counter; ordered, so it is not read before earlier work completes.
 	inline uint64_t rawTicks()
 	{
-#if defined(PROFILER_TSC)
+#if PROFILER_COUNTER == 1
 		unsigned aux;
 		return __rdtscp(&aux);
-#elif defined(PROFILER_CNTVCT)
+#elif PROFILER_COUNTER == 2
 		uint64_t ticks;
 		asm volatile("isb\n\tmrs %0, cntvct_el0" : "=r"(ticks) :: "memory");
 		return ticks;
@@ -285,7 +285,7 @@ namespace profiler::detail {
 	inline uint64_t now(uint16_t &core)
 	{
 		if (useCounter) {
-#ifdef PROFILER_TSC
+#if PROFILER_COUNTER == 1
 			unsigned aux;
 			const uint64_t ticks = __rdtscp(&aux);
 			core = static_cast<uint16_t>(tscCpu(aux));
@@ -892,7 +892,7 @@ namespace profiler {
 			_namesSet.createPCF(traceDirectory);
 
 			std::cout << "# Profiler TraceDir: " << traceDirectory
-			          << " (clock: " << (!detail::useCounter ? "steady_clock" : PROFILER_COUNTER_NAME) << ")" << std::endl;
+			          << " (clock: " << (detail::useCounter ? "hardware counter" : "steady_clock") << ")" << std::endl;
 		}
 
 		static Global & getInfoGlobal()
