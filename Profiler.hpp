@@ -1,35 +1,5 @@
 #pragma once
 
-#include <cstdint>
-#include <exception>
-#include <string>
-
-// Defined with the profiler enabled or disabled, so code that uses them
-// compiles in both modes.
-namespace profiler {
-
-	/** Type used for event IDs and sub-value indices throughout the profiler. */
-	using EventId = uint16_t;
-
-	/** Type used for event measurement values; EventEntry stores 48 bits. */
-	using EventValue = uint64_t;
-
-	inline constexpr EventValue maxEventValue = (EventValue{1} << 48) - 1;
-
-	/** Custom error class to handle them if needed. */
-	class profilerError : public std::exception {
-		const std::string message;
-    public:
-		explicit profilerError(const std::string &msg)
-			: message("Profiler error: " + msg) {}
-
-		const char *what () const throw ()
-		{
-			return message.c_str();
-		}
-	};
-}
-
 #if PROFILER_ENABLED > 0
 
 #include <iostream>
@@ -247,6 +217,27 @@ namespace profiler::detail {
 namespace profiler {
 
 	constexpr size_t bSize = (1 << 20);  //! Default buffer size in bytes (1Mb)
+
+	/** Type used for event IDs and sub-value indices throughout the profiler. */
+	using EventId = uint16_t;
+
+	/** Type used for event measurement values; EventEntry stores 48 bits. */
+	using EventValue = uint64_t;
+
+	inline constexpr EventValue maxEventValue = (EventValue{1} << 48) - 1;
+
+	/** Custom error class to handle them if needed. */
+	class profilerError : public std::exception {
+		const std::string message;
+    public:
+		explicit profilerError(const std::string &msg)
+			: message("Profiler error: " + msg) {}
+
+		const char *what () const throw ()
+		{
+			return message.c_str();
+		}
+	};
 
 	inline constexpr uint64_t maxEventTime = (uint64_t{1} << 48) - 1;  // ns, ~78 hours
 

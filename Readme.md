@@ -88,6 +88,9 @@ Instrumentation macros
 ----------------------
 
 All macros expand to nothing when `PROFILER_ENABLED` is 0 or not defined.
+Nothing else of the profiler is defined then, except `profiler::mutex`, an
+alias of `std::mutex`: code that names anything else, such as a `catch` of
+`profiler::profilerError`, must be inside `#if PROFILER_ENABLED`.
 
 Names passed to the macros are read once per call site and must be constant.
 Values are read on every call.
