@@ -285,6 +285,9 @@ Event IDs are stored as `uint16_t` (range 1–65535). Value 0 always means
 - **32768–65535**: assigned automatically, in increasing order:
   * 32768 — `ThreadRunning` (thread start/stop)
   * 32769 — `mutex` (instrumented mutex contention)
+  * 32770 — `ProfilerFlush`: 1 (`Writing`) while a thread writes its full
+    buffer to disk, 0 after. It marks the stall the profiler adds; the final
+    write at exit is not marked
   * on Linux, the next 16 ids — the named performance counters
   * then one id per event name, in order of first use (functions, scopes,
     `INSTRUMENT_EVENT` names, `syscall:` counters)

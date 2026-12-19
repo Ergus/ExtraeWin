@@ -432,10 +432,17 @@ namespace profiler {
 		bool _writeFailed {false};        //< A write error was already reported for this file
 		TraceHeader _header;
 
-		void flushBuffer()
+		/** Write the buffer to the file.  In the middle of the run, the write
+			sits between two _flushId events, so its stall shows in the trace;
+			at exit it is not marked. */
+		void flushBuffer(bool marked)
 		{
 			if (_nEntries == 0)
 				return;
+
+			uint16_t core;
+			if (marked)
+				_entries[_nEntries++] = EventEntry(_flushId, 1, detail::now(core), core);
 
 			// We open the file the first time we need t flush the data.
 			if (!_file.is_open()) {
@@ -466,16 +473,24 @@ namespace profiler {
 
 			// Clear the buffer.
 			_nEntries = 0;
+
+			if (marked) {
+				const uint64_t end = detail::now(core);
+				_entries[_nEntries++] = EventEntry(_flushId, 0, end, core);
+			}
 		}
 
+		// Keeps the last slot free for the flush start event.
 		void push(EventId id, EventValue value, uint64_t time, uint16_t core)
 		{
 			_entries[_nEntries++] = EventEntry(id, value, time, core);
 
-			PROFILER_ASSERT(_nEntries <= _maxEntries);
-			if (_nEntries == _maxEntries)
-				flushBuffer();
+			PROFILER_ASSERT(_nEntries < _maxEntries);
+			if (_nEntries == _maxEntries - 1)
+				flushBuffer(true);
 		}
+
+		const EventId _flushId;
 
 	public:
 		// No copy
@@ -484,15 +499,17 @@ namespace profiler {
 		Buffer &operator=(const Buffer &) = delete;
 
 		Buffer(
-			uint32_t id, uint64_t tid, const std::string &fileName, uint64_t startGTime
+			uint32_t id, uint64_t tid, const std::string &fileName, uint64_t startGTime,
+			EventId flushId
 		) : _fileName(fileName)
 			, _header(id, tid, startGTime)
+			, _flushId(flushId)
 		{
 		}
 
 		~Buffer()
 		{
-			flushBuffer(); // Flush all remaining events
+			flushBuffer(false); // Flush all remaining events
 			_file.close(); // close the file only at the end.
 
 			if (_header._totalFlushed > 0 && !_writeFailed)
@@ -509,6 +526,10 @@ namespace profiler {
 
 		void emplaceMultipleEvents(const std::pair<EventId, EventValue> *events, size_t count)
 		{
+			// One buffer per group: a flush inside it would break the time order.
+			if (_nEntries + count > _maxEntries - 1)
+				flushBuffer(true);
+
 			uint16_t core;
 			const uint64_t t = detail::now(core);
 			for (size_t i = 0; i < count; ++i)
@@ -865,12 +886,14 @@ namespace profiler {
 			, _namesSet()
 			, threadEventID(_namesSet.registerEventName("ThreadRunning"))
 			, mutexID(_namesSet.registerEventName("mutex"))
+			, flushEventID(_namesSet.registerEventName("ProfilerFlush"))
 		{
 			// Create the directory
 			if (!std::filesystem::create_directory(traceDirectory))
 				throw profilerError("Cannot create traces directory: " + traceDirectory);
 
 			_namesSet.registerValueName("Waiting", "", 0, mutexID, mutexWaitingValue);
+			_namesSet.registerValueName("Writing", "", 0, flushEventID, 1);
 
 #ifdef __linux__
 			// Pre-register all known perf counter names so their IDs are assigned
@@ -916,6 +939,7 @@ namespace profiler {
 
 		const EventId threadEventID;
 		const EventId mutexID;
+		const EventId flushEventID;  //!< 1 while a thread writes its buffer, 0 after
 
 		static constexpr EventId mutexWaitingValue = 1;  //!< mutexID value while waiting for a lock
 
@@ -1358,7 +1382,7 @@ namespace profiler {
 			= infoGlobal.traceDirectory + "/Trace_" + std::to_string(_tcounter) + ".bin";
 
 		auto [it, inserted] = _eventsMap.try_emplace(
-			tid, _tcounter, tid, filename, infoGlobal.startSystemTimePoint
+			tid, _tcounter, tid, filename, infoGlobal.startSystemTimePoint, infoGlobal.flushEventID
 		);
 
 		if (inserted)

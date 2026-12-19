@@ -95,3 +95,4 @@ endif()
 make_trace(test_buffer_flush)
 check_values("ThreadRunning$" "1;0")
 check_count("flush_scope$" 80000)
+check_values("ProfilerFlush$" "1;0")   # one buffer filled: one marked flush
