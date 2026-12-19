@@ -939,10 +939,10 @@ namespace profiler {
 
 	/** Register a name for \a value of \a event; returns \a value. */
 	inline EventId registerValue(
-		const std::string &name, const std::string &fileName, size_t line,
+		std::string_view name, const std::string &fileName, size_t line,
 		EventId event, EventId value
 	) {
-		return infoGlobal._namesSet.registerValueName(name, fileName, line, event, value);
+		return infoGlobal._namesSet.registerValueName(std::string(name), fileName, line, event, value);
 	}
 
 	/** Register a function event and name its value 1; returns the event id.
@@ -1410,7 +1410,7 @@ namespace profiler {
 	do {                                                                            \
 		const profiler::EventValue profiler_value = VALUE;                          \
 		[[maybe_unused]] static const profiler::EventId profiler_registered =       \
-			profiler::registerValue(std::string(__VA_ARGS__), __FILE__, __LINE__,   \
+			profiler::registerValue(std::string_view(__VA_ARGS__), __FILE__, __LINE__, \
 				ID, static_cast<profiler::EventId>(profiler_value));                \
 		profiler::Global::getInfoThread().eventsBuffer.emplaceEvent(              \
 			ID, profiler_value);                                                    \
