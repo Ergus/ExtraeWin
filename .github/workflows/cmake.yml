@@ -110,6 +110,17 @@ jobs:
             packages: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
             cmake_args: -G Ninja
 
+          # Native ARM64 Clang (MinGW-style headers): the counter read without MSVC.
+          - arch: ARM64
+            compiler: Clang
+            platform: MSYS2 CLANGARM64
+            os: windows-11-arm
+            toolchain: msys2
+            shell: msys2 {0}
+            msystem: CLANGARM64
+            packages: mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-cmake mingw-w64-clang-aarch64-ninja
+            cmake_args: -G Ninja
+
           # Cygwin-based toolchain.
           - arch: x86-64
             compiler: GCC
